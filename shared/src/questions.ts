@@ -430,7 +430,7 @@ export const QUESTIONS: readonly Question[] = [
     section: 'financial_aid',
     type: 'single_select',
     prompt: 'Are you requesting financial aid?',
-    help: 'The application is need-blind — this answer is not shared with reviewers. If you request aid, your parent or guardian will upload supporting documentation from their portal.',
+    help: 'The application is need-blind — this answer is not used when making admission decisions. If you request aid, your parent or guardian will upload supporting documentation from their portal.',
     required: true,
     options: AID_LEVEL,
   },

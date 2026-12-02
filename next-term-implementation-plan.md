@@ -250,10 +250,9 @@ comes after offers, and section rows are already term-keyed).
   collapsed by default; confirmations shown as Confirmed / Not confirmed.
 - Checked in a browser as an admin.
 
-Noticed, not changed: the aid question promises applicants "this answer is
-not shared with reviewers", but the admin review screen shows it. That
-predates this work; hide it there if reviewers other than admins use the
-screen.
+The aid question's help text said the answer "is not shared with
+reviewers", which the admin review screen contradicted. Decided Dec 2: it
+now says "is not used when making admission decisions".
 
 ## Step 5 status: done (term copy)
 

@@ -21,7 +21,8 @@ const { db } = await import('../src/db/client.js');
 const schema = await import('../src/db/schema.js');
 const { runMigrations } = await import('../src/db/migrate.js');
 const { build } = await import('../src/server.js');
-const { TERM_KEY, AGREEMENTS } = await import('@rp2/shared');
+const { TERM_KEY, agreementsFor } = await import('@rp2/shared');
+const AGREEMENTS = agreementsFor('fall-2026');
 
 type App = Awaited<ReturnType<typeof build>>;
 let app: App;

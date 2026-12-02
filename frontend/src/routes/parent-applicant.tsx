@@ -20,7 +20,8 @@ import {
   type GuardianMarketingView,
   type ReusableAidDocs,
 } from '../api/client';
-import { MARKETING_WORDING, termLabel } from '@rp2/shared';
+import { MARKETING_WORDING, termLabel, type TermKey } from '@rp2/shared';
+import { TermSummary } from '../features/applicant/TermSummary';
 import { ConsentToggle } from '../features/consent/ConsentToggle';
 import { OfferPanel } from '../features/offer/OfferPanel';
 import { GuardianAgreements } from '../features/agreements/GuardianAgreements';
@@ -123,7 +124,8 @@ function GuardianApplicantPage() {
 
       {applicationStageOver ? null : (
         <>
-          <ProgramFacts />
+          {/* This application's own term: a fall family still sees fall. */}
+          <TermSummary term={applicant.term as TermKey} />
 
           <SignatureBlock
             appId={appId}
@@ -165,29 +167,6 @@ function GuardianApplicantPage() {
         </>
       )}
     </Prose>
-  );
-}
-
-function ProgramFacts() {
-  return (
-    <div className="rule-t rule-b py-4 my-6 grid grid-cols-2 gap-4 text-sm">
-      <div>
-        <div className="smallcaps text-muted">Program</div>
-        <div className="text-ink">ℝℙ² pilot term</div>
-      </div>
-      <div>
-        <div className="smallcaps text-muted">Dates</div>
-        <div className="text-ink">Sep 27 – Dec 12, 2026</div>
-      </div>
-      <div>
-        <div className="smallcaps text-muted">Format</div>
-        <div className="text-ink">Weekly live Zoom sessions</div>
-      </div>
-      <div>
-        <div className="smallcaps text-muted">Tuition</div>
-        <div className="text-ink">~$1,500 (need-based aid available)</div>
-      </div>
-    </div>
   );
 }
 

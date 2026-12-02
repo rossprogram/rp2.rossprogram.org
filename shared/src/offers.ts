@@ -492,7 +492,7 @@ export const OFFER_IMPORT_COLUMNS: readonly OfferImportColumn[] = [
     field: 'problemSession',
     type: 'string',
     maxLength: 120,
-    help: 'Weekly 90-min session, in the STUDENT\u2019s local time, e.g. "Sun 09:00".',
+    help: 'Weekly problem session, in the STUDENT\u2019s local time, e.g. "Sun 09:00".',
   },
   {
     key: 'office_hours',
@@ -501,7 +501,7 @@ export const OFFER_IMPORT_COLUMNS: readonly OfferImportColumn[] = [
     field: 'officeHours',
     type: 'string',
     maxLength: 120,
-    help: 'Weekly 90-min office hour, in the STUDENT\u2019s local time, e.g. "Sat 09:00".',
+    help: 'Weekly office hours, in the STUDENT\u2019s local time, e.g. "Sat 09:00".',
   },
   {
     key: 'aid_amount',
@@ -563,6 +563,8 @@ export const OfferView = z.object({
   cohort: z.string().nullable(),
   problemSession: z.string().nullable(),
   officeHours: z.string().nullable(),
+  /** The application's term (a TermKey), for dates shown with the offer. */
+  term: z.string(),
   tuitionCents: z.number().int(),
   aidAmountCents: z.number().int(),
   amountDueCents: z.number().int(),

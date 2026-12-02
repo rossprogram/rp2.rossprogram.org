@@ -83,7 +83,8 @@ const { build } = await import('../src/server.js');
 const { ensureRoles, reconcileAll, revokeMember, syncMember, saveLink } = await import(
   '../src/services/discord-sync.js'
 );
-const { AGREEMENTS } = await import('@rp2/shared');
+const { agreementsFor } = await import('@rp2/shared');
+const AGREEMENTS = agreementsFor('fall-2026');
 
 type App = Awaited<ReturnType<typeof build>>;
 let app: App;

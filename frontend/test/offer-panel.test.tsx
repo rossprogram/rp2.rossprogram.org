@@ -34,6 +34,7 @@ function offer(over: Partial<OfferView> = {}): OfferView {
     cohort: '5',
     problemSession: 'Sun 09:00',
     officeHours: 'Sat 09:00',
+    term: 'fall-2026',
     tuitionCents: 150_000,
     aidAmountCents: 75_000,
     amountDueCents: 75_000,

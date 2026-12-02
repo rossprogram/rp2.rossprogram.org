@@ -375,6 +375,8 @@ export type OfferView = {
   cohort: string | null;
   problemSession: string | null;
   officeHours: string | null;
+  /** The application's term (a TermKey). */
+  term: string;
   tuitionCents: number;
   aidAmountCents: number;
   amountDueCents: number;
@@ -570,6 +572,8 @@ export type SignatureRecord = {
 export type Outstanding = { document: string; signerKind: 'student' | 'guardian' };
 
 export type AgreementEnvelope = {
+  /** The application's term (a TermKey); its documents are that term's. */
+  term: string;
   applicationId: string;
   documents: AgreementDoc[];
   signatures: SignatureRecord[];

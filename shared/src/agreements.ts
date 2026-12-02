@@ -17,6 +17,8 @@
  * rewrites history.
  */
 
+import { isTermKey, type TermKey } from './terms.js';
+
 export const AGREEMENT_KEYS = ['code_of_conduct', 'participation_agreement'] as const;
 export type AgreementKey = (typeof AGREEMENT_KEYS)[number];
 
@@ -185,7 +187,7 @@ const CODE_OF_CONDUCT: AgreementDocument = {
   ],
 };
 
-const PARTICIPATION_AGREEMENT: AgreementDocument = {
+const PARTICIPATION_AGREEMENT_FALL_2026: AgreementDocument = {
   key: 'participation_agreement',
   version: '2026-09-04',
   title: 'Program Participation Agreement',
@@ -293,18 +295,61 @@ const PARTICIPATION_AGREEMENT: AgreementDocument = {
   ],
 };
 
-export const AGREEMENTS: readonly AgreementDocument[] = [
-  CODE_OF_CONDUCT,
-  PARTICIPATION_AGREEMENT,
-];
+/*
+ * ==================== per-term documents ====================
+ *
+ * The participation agreement names the term's dates, so each term signs its
+ * own version of it. Winter 2027's is built FROM the fall text by replacing
+ * that one sentence, so the two cannot drift apart anywhere else; the build
+ * throws if the sentence is not found exactly once. Everything else,
+ * including the Code of Conduct, is unchanged.
+ */
 
-export function agreementByKey(key: string): AgreementDocument | undefined {
-  return AGREEMENTS.find((d) => d.key === key);
+const FALL_2026_DATES = 'running September 27 through December 12, 2026.';
+
+function withDates(doc: AgreementDocument, dates: string, version: string): AgreementDocument {
+  let replaced = 0;
+  const sections = doc.sections.map((section) => ({
+    ...section,
+    blocks: section.blocks.map((block): Block => {
+      if (block.kind !== 'p' || !block.text.includes(FALL_2026_DATES)) return block;
+      replaced++;
+      return { kind: 'p', text: block.text.replace(FALL_2026_DATES, dates) };
+    }),
+  }));
+  if (replaced !== 1) throw new Error(`expected one dates sentence in ${doc.key}, found ${replaced}`);
+  return { ...doc, version, sections };
 }
 
-/** Every (document, signer) pair a family must complete. Four, today. */
-export function requiredSignatures(): readonly { document: AgreementKey; signer: SignerKind }[] {
-  return AGREEMENTS.flatMap((d) => d.signers.map((s) => ({ document: d.key, signer: s })));
+const PARTICIPATION_AGREEMENT_WINTER_2027 = withDates(
+  PARTICIPATION_AGREEMENT_FALL_2026,
+  'running January 3 through March 13, 2027.',
+  '2026-12-02',
+);
+
+const BY_TERM: Readonly<Record<TermKey, readonly AgreementDocument[]>> = {
+  'fall-2026': [CODE_OF_CONDUCT, PARTICIPATION_AGREEMENT_FALL_2026],
+  'winter-2027': [CODE_OF_CONDUCT, PARTICIPATION_AGREEMENT_WINTER_2027],
+};
+
+/**
+ * The documents a family signs for an application in `term`. An application
+ * is always judged against its own term's documents: a fall signature stays
+ * valid against the fall text, whatever winter's says.
+ */
+export function agreementsFor(term: string): readonly AgreementDocument[] {
+  return isTermKey(term) ? BY_TERM[term] : BY_TERM['fall-2026'];
+}
+
+export function agreementFor(term: string, key: string): AgreementDocument | undefined {
+  return agreementsFor(term).find((d) => d.key === key);
+}
+
+/** Every (document, signer) pair a family must complete for `term`. */
+export function requiredSignatures(
+  term: string,
+): readonly { document: AgreementKey; signer: SignerKind }[] {
+  return agreementsFor(term).flatMap((d) => d.signers.map((s) => ({ document: d.key, signer: s })));
 }
 
 /**

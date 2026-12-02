@@ -3,7 +3,7 @@ import { nanoid } from 'nanoid';
 import { db } from '../db/client.js';
 import * as s from '../db/schema.js';
 import { runMigrations } from '../db/migrate.js';
-import { AGREEMENTS } from '@rp2/shared';
+import { agreementsFor } from '@rp2/shared';
 
 runMigrations();
 const now = () => Math.floor(Date.now() / 1000);
@@ -60,7 +60,7 @@ for (const [name, slug, section, cohort, mode] of people) {
       documentVersion: '2026-09-21', documentHash: 'x', signedAt: now(),
     }).run();
 
-  for (const doc of AGREEMENTS) {
+  for (const doc of agreementsFor('fall-2026')) {
     if (mode === 2 || mode === 3) sign(doc.key, 'student', sid);
     if (mode === 3) sign(doc.key, 'guardian', gid);
   }

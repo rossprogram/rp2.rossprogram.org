@@ -1,4 +1,5 @@
 import type { OfferView } from '../../api/client';
+import { formatTermDates, termLabel } from '@rp2/shared';
 
 /** Integer cents as "$1,500" / "$1,234.56". Mirrors formatCents on the server. */
 export function money(cents: number): string {
@@ -60,7 +61,9 @@ export function OfferTerms({ offer }: { offer: OfferView }) {
           </>
         ) : null}
         <dt className="smallcaps text-muted">Term</dt>
-        <dd className="text-ink">Sep 27 &ndash; Dec 12, 2026</dd>
+        <dd className="text-ink">
+          {termLabel(offer.term)}: {formatTermDates(offer.term)}
+        </dd>
       </dl>
 
       {offer.problemSession || offer.officeHours ? (

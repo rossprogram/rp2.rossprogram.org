@@ -7,6 +7,8 @@
  * to auth policy (single-use, 15 min TTL). Program-flow emails live here.
  */
 
+import { TERMS, formatLongDate, formatTermDates } from '@rp2/shared';
+
 export type RenderedEmail = {
   subject: string;
   text: string;
@@ -149,7 +151,22 @@ export function renderOfferPublishedEmail(params: {
   };
 }
 
+/** "ℝℙ² Winter 2027, January 3 through March 13, 2027" plus any break. */
+function termPhrase(term: string): string {
+  const t = TERMS.find((x) => x.key === term) ?? TERMS[0]!;
+  const dates = formatTermDates(t.key).replace(' – ', ' through ');
+  const breaks = t.breaks.map((b) => `, with a break for ${b.reason}`).join('');
+  return `ℝℙ² ${t.label}, ${dates}${breaks}`;
+}
+
+function classesBegin(term: string): string {
+  const t = TERMS.find((x) => x.key === term) ?? TERMS[0]!;
+  return formatLongDate(t.start).replace(/, \d{4}$/, '');
+}
+
 export function renderEnrolledEmail(params: {
+  /** The application's term: the email states its dates. */
+  term: string;
   studentName: string | null;
   courseLabel: string | null;
   section: string | null;
@@ -177,7 +194,7 @@ export function renderEnrolledEmail(params: {
     text: [
       'Thank you — enrollment is complete.',
       '',
-      `${who} has a confirmed seat in ${course} for the ℝℙ² pilot term, September 27 through December 12, 2026, with a break for US Thanksgiving.`,
+      `${who} has a confirmed seat in ${course} for ${termPhrase(params.term)}.`,
       '',
       ...(facts.length > 0 ? [...facts, ''] : []),
       'Before classes begin we will send details about Zoom, Discord, and Gradescope, along with the first problem set.',
@@ -191,7 +208,7 @@ export function renderEnrolledEmail(params: {
     ].join('\n'),
     html: `
       <p>Thank you — enrollment is complete.</p>
-      <p><b>${escapeHtml(who)}</b> has a confirmed seat in ${escapeHtml(course)} for the ℝℙ² pilot term, September 27 through December 12, 2026, with a break for US Thanksgiving.</p>
+      <p><b>${escapeHtml(who)}</b> has a confirmed seat in ${escapeHtml(course)} for ${escapeHtml(termPhrase(params.term))}.</p>
       ${facts.length > 0 ? `<ul>${facts.map((f) => `<li>${escapeHtml(f)}</li>`).join('')}</ul>` : ''}
       <p>Before classes begin we will send details about Zoom, Discord, and Gradescope, along with the first problem set.</p>
       <p>You can review these details any time in your portal:</p>
@@ -211,6 +228,8 @@ export function renderEnrolledEmail(params: {
  * outstanding is the message most likely to actually move.
  */
 export function renderSignatureReminderEmail(params: {
+  /** The application's term: the email says when its classes begin. */
+  term: string;
   studentName: string | null;
   /** Who is being written to. */
   recipientKind: 'student' | 'guardian';
@@ -222,6 +241,7 @@ export function renderSignatureReminderEmail(params: {
 }): RenderedEmail {
   const who = params.studentName ?? 'your student';
   const other = params.recipientKind === 'student' ? 'your parent or guardian' : who;
+  const begins = classesBegin(params.term);
 
   const lines: string[] = [];
   if (params.ownOutstanding.length > 0) {
@@ -244,8 +264,8 @@ export function renderSignatureReminderEmail(params: {
     subject,
     text: [
       params.recipientKind === 'student'
-        ? 'Classes begin September 27.'
-        : `Classes begin September 27 for ${who}.`,
+        ? `Classes begin ${begins}.`
+        : `Classes begin ${begins} for ${who}.`,
       '',
       'Before then, both the participant and their parent or guardian need to sign the Code of Conduct and the Program Participation Agreement.',
       '',
@@ -258,8 +278,8 @@ export function renderSignatureReminderEmail(params: {
     html: `
       <p>${escapeHtml(
         params.recipientKind === 'student'
-          ? 'Classes begin September 27.'
-          : `Classes begin September 27 for ${who}.`,
+          ? `Classes begin ${begins}.`
+          : `Classes begin ${begins} for ${who}.`,
       )}</p>
       <p>Before then, both the participant and their parent or guardian need to sign the Code of Conduct and the Program Participation Agreement.</p>
       ${

@@ -28,7 +28,10 @@ const { build } = await import('../src/server.js');
 const { isCleared, isFullySigned, agreementHash, suspectSignatures } = await import(
   '../src/services/agreements.js'
 );
-const { AGREEMENTS, agreementByKey } = await import('@rp2/shared');
+const { agreementsFor, agreementFor } = await import('@rp2/shared');
+// Every seeded application here is Fall 2026.
+const AGREEMENTS = agreementsFor('fall-2026');
+const agreementByKey = (key: string) => agreementFor('fall-2026', key);
 
 type App = Awaited<ReturnType<typeof build>>;
 let app: App;

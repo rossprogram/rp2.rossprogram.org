@@ -3,6 +3,7 @@ import {
   availabilityHours,
   hasContinuousBlock,
   termByKey,
+  termFormatSentence,
   type Question,
   type TermKey,
 } from '@rp2/shared';
@@ -19,17 +20,6 @@ type Props = {
   /** The term applied to: decides the meeting-format sentence. */
   term?: TermKey | undefined;
 };
-
-/** "Each week has one 2-hour problem session and one office hours session…" */
-function formatSentence(term: TermKey): string {
-  const t = termByKey(term);
-  const hours = t.problemSessionMinutes / 60;
-  const length = Number.isInteger(hours) ? `${hours}-hour` : `${t.problemSessionMinutes}-minute`;
-  const base = `Each week has one ${length} problem session and one office hours session.`;
-  return t.oralQuiz
-    ? `${base} Every other week there’s also a ${t.oralQuiz.minutes}-minute group oral quiz (${t.oralQuiz.count} in total).`
-    : base;
-}
 
 // 30-min slots from 6:00 to 24:00 = 36 slots
 const SLOT_MIN = 30;
@@ -185,7 +175,7 @@ export function AvailabilityGrid({ question, value, disabled, onSave, timezone, 
             applicants&rsquo; availability, so{' '}
             <b>the more times you give us, the more likely we can place you in a course.</b>
           </p>
-          <p className="mb-0">{formatSentence(term)}</p>
+          <p className="mb-0">{termFormatSentence(term)}</p>
         </div>
       )}
 

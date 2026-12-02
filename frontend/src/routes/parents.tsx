@@ -1,5 +1,8 @@
 import { createRoute, Link } from '@tanstack/react-router';
 import { rootRoute } from './root';
+import { APPLICATION_TERM_KEY, formatCents, formatTermDates, termByKey } from '@rp2/shared';
+
+const TERM = termByKey(APPLICATION_TERM_KEY);
 
 function ParentsPage() {
   return (
@@ -47,7 +50,8 @@ function ParentsPage() {
           Tuition &amp; financial aid
         </h2>
         <p>
-          Tuition for the ten-week term is about <b>$1,500</b>. Need-based
+          Tuition for the {TERM.label} term ({formatTermDates(TERM.key)}) is{' '}
+          <b>{formatCents(TERM.tuitionCents)}</b>. Need-based
           aid is available, up to full scholarships, and admissions are
           need-blind: asking for aid won&rsquo;t affect the admission
           decision. If cost is the thing holding you back, apply anyway.

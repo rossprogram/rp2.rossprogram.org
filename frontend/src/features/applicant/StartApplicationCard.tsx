@@ -1,16 +1,8 @@
 import { useNavigate } from '@tanstack/react-router';
-import { formatCents, termByKey, type TermKey } from '@rp2/shared';
+import { formatLongDate, termByKey, type TermKey } from '@rp2/shared';
+import { TermSummary } from './TermSummary';
 import { useStartApplication } from './useApplication';
 
-/** 'YYYY-MM-DD' as "January 3, 2027". Calendar dates, so read as UTC. */
-function longDate(iso: string): string {
-  return new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', {
-    timeZone: 'UTC',
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
 
 /**
  * Shown to anyone looking at an earlier term's application while a new round
@@ -26,12 +18,9 @@ export function StartApplicationCard({ term }: { term: TermKey }) {
   return (
     <div className="rule-t rule-b py-6 mb-10">
       <p className="smallcaps text-accent mb-2">{t.label} applications are open</p>
-      <p className="text-ink mb-1">
-        {longDate(t.start)} &ndash; {longDate(t.end)} &middot; tuition{' '}
-        {formatCents(t.tuitionCents)}, with need-based aid available
-      </p>
+      <TermSummary term={term} compact />
       {t.applicationsClose ? (
-        <p className="text-muted mb-5">Applications close {longDate(t.applicationsClose)}.</p>
+        <p className="text-muted mb-5">Applications close {formatLongDate(t.applicationsClose)}.</p>
       ) : null}
       <button
         type="button"

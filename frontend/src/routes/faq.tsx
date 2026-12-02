@@ -1,5 +1,6 @@
 import { createRoute, Link } from '@tanstack/react-router';
 import { rootRoute } from './root';
+import { APPLICATION_TERM_KEY, termFormatSentence } from '@rp2/shared';
 
 const FAQS: { q: string; a: React.ReactNode }[] = [
   {
@@ -19,7 +20,7 @@ const FAQS: { q: string; a: React.ReactNode }[] = [
       <p>
         The application collects your weekly availability and time zone, and we
         schedule sections around the admitted pool. We can&rsquo;t promise
-        every time zone will work in the pilot term, but your offer letter
+        every time zone will work in every term, but your offer letter
         will state your exact meeting time before you commit to anything.
       </p>
     ),
@@ -47,10 +48,10 @@ const FAQS: { q: string; a: React.ReactNode }[] = [
     q: 'How much work is it each week?',
     a: (
       <p>
-        Three hours of live meetings (the seminar and the optional office
-        hour), plus your own time on the problem set &mdash; for most
-        students, a few additional hours. The sets are designed to be worked on
-        across the week, not finished in a sitting.
+        {termFormatSentence(APPLICATION_TERM_KEY)} On top of that, your own
+        time on the problem set &mdash; for most students, a few additional
+        hours. The sets are designed to be worked on across the week, not
+        finished in a sitting.
       </p>
     ),
   },

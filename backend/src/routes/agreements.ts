@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { AGREEMENTS, AGREEMENT_KEYS, type AgreementKey } from '@rp2/shared';
+import { AGREEMENT_KEYS, agreementsFor, type AgreementKey } from '@rp2/shared';
 import { requireAuth } from '../auth/session.js';
 import {
   AgreementError,
@@ -8,6 +8,7 @@ import {
   applicationIdForApplicant,
   guardianOwns,
   signAgreement,
+  termOf,
 } from '../services/agreements.js';
 import { isEnrolled } from '../services/offers.js';
 import { guardianNameFor, studentNamesFor } from '../services/names.js';
@@ -60,9 +61,12 @@ function evidence(req: FastifyRequest): { ip: string | null; userAgent: string |
 function envelopeFor(applicationId: string, viewer: 'student' | 'guardian') {
   const state = agreementStateFor(applicationId);
   const names = studentNamesFor(applicationId);
+  const term = termOf(applicationId);
   return {
     applicationId,
-    documents: AGREEMENTS,
+    /** The application's term: its documents and dates are that term's. */
+    term,
+    documents: agreementsFor(term),
     signatures: state.signatures,
     outstanding: state.outstanding,
     fullySigned: state.fullySigned,

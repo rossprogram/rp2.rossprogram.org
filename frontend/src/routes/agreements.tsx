@@ -1,3 +1,4 @@
+import { termStartDay } from '../features/applicant/roundCopy';
 import { useState } from 'react';
 import { createRoute, redirect, useSearch } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -111,8 +112,8 @@ function AgreementsPage() {
       <h1 className="mb-4">Program agreements</h1>
       <p className="text-muted mb-8">
         Every family signs the Code of Conduct and the Program Participation
-        Agreement before term starts on September 27. Both the participant and
-        a parent or guardian sign each one.
+        Agreement before term starts on {termStartDay(env.term)}. Both the
+        participant and a parent or guardian sign each one.
       </p>
 
       {notice ? (

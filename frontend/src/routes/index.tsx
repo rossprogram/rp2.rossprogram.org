@@ -3,27 +3,49 @@ import { createRoute, Link } from "@tanstack/react-router";
 import { rootRoute } from "./root";
 import { fetchMe } from "../api/client";
 import { EndMark } from "../components/Layout";
+import {
+	APPLICATION_TERM_KEY,
+	applicationWindow,
+	formatCents,
+	formatLongDate,
+	formatTermDates,
+	termByKey,
+	termFormatSentence,
+	termWeeks,
+	type ApplicationWindow,
+} from "@rp2/shared";
+
+/*
+ * Everything on this page describes the round families can apply to
+ * (APPLICATION_TERM_KEY) and reads its dates, format and price from the term
+ * registry, so the next round is a change to terms.ts rather than a rewrite
+ * of this page. Three states: not yet open, open, and closed after the
+ * deadline. No decision date is given anywhere, by design.
+ */
+const TERM = termByKey(APPLICATION_TERM_KEY);
+const CLOSES = TERM.applicationsClose ? formatLongDate(TERM.applicationsClose) : null;
 
 function IndexPage() {
 	const me = useQuery({ queryKey: ["me"], queryFn: fetchMe });
 	const signedIn = !!me.data;
+	const round = applicationWindow();
 
 	return (
 		<>
-			<Hero signedIn={signedIn} />
+			<Hero signedIn={signedIn} round={round} />
 			<main className="max-w-3xl mx-auto px-6">
 				<About />
 				<Week />
-				<WhoItsFor />
-				<Admissions />
+				<WhoItsFor round={round} />
+				<Admissions round={round} />
 				<Tuition />
 			</main>
-			<ClosingCTA signedIn={signedIn} />
+			<ClosingCTA signedIn={signedIn} round={round} />
 		</>
 	);
 }
 
-function Hero({ signedIn }: { signedIn: boolean }) {
+function Hero({ signedIn, round }: { signedIn: boolean; round: ApplicationWindow }) {
 	return (
 		<section
 			className="relative border-b border-rule overflow-hidden"
@@ -35,46 +57,85 @@ function Hero({ signedIn }: { signedIn: boolean }) {
 		>
 			<div className="max-w-3xl mx-auto px-6 py-16 md:py-24">
 				<p className="smallcaps text-accent mb-6">
-					The Ross Mathematics Program · Online · Fall 2026
+					The Ross Mathematics Program · Online · {TERM.label}
 				</p>
 				<h1 className="font-serif font-bold text-[clamp(4rem,10vw,6.5rem)] leading-none tracking-tight">
 					ℝℙ²
 				</h1>
 				<p className="mt-6 text-[clamp(1.15rem,2.4vw,1.4rem)] leading-snug max-w-[32ch]">
-					A ten-week experience of proof-based mathematics for high-school
-					students. Our first term is underway: September 27 through December
-					12, 2026, with a break for US Thanksgiving.
+					A {numberWord(termWeeks(TERM.key))}-week experience of proof-based
+					mathematics for high-school students. Our next term runs{" "}
+					{formatTermDates(TERM.key)}.
 				</p>
-				<div className="mt-8 max-w-[44ch] pl-5 py-4 pr-5 bg-accent-soft border-l-2 border-accent">
-					<span className="smallcaps text-accent block mb-1">
-						Applications are closed
-					</span>
-					We&rsquo;re not accepting new applications right now. We expect to
-					open another round of applications in the future.
-				</div>
+				<WindowNote round={round} />
 				<div className="mt-8 flex flex-wrap gap-4">
-					<AccountLink signedIn={signedIn} />
+					<PrimaryAction signedIn={signedIn} round={round} />
 					<Link to="/courses" className="btn btn-ghost no-underline">
 						See the courses
 					</Link>
 				</div>
+				{round === "open" && <ReturningNote />}
 			</div>
 		</section>
 	);
 }
 
-// Families already in the program still sign in from here; there is just no
-// "start an application" while applications are closed.
-function AccountLink({ signedIn }: { signedIn: boolean }) {
-	return signedIn ? (
-		<Link to="/apply" className="btn btn-primary no-underline">
-			Go to my account →
-		</Link>
-	) : (
+function WindowNote({ round }: { round: ApplicationWindow }) {
+	const [label, body] =
+		round === "open"
+			? [
+					`${TERM.label} applications are open`,
+					CLOSES ? `Apply by ${CLOSES}.` : "Apply now.",
+				]
+			: round === "closed"
+				? [
+						`${TERM.label} applications are closed`,
+						`Applications closed on ${CLOSES}. Thank you to everyone who applied.`,
+					]
+				: [
+						`${TERM.label} applications open soon`,
+						CLOSES
+							? `Applications will be open until ${CLOSES}. Check back here shortly.`
+							: "Check back here shortly.",
+					];
+	return (
+		<div className="mt-8 max-w-[44ch] pl-5 py-4 pr-5 bg-accent-soft border-l-2 border-accent">
+			<span className="smallcaps text-accent block mb-1">{label}</span>
+			{body}
+		</div>
+	);
+}
+
+// The spec's wording. Returning families must not make a second account:
+// their history is what routes them to the right form.
+function ReturningNote() {
+	return (
+		<p className="mt-4 text-sm text-ink/85 max-w-[44ch]">
+			Applied before or taken an RP2 course? Log in with your existing
+			account. Please don&rsquo;t create a new one.
+		</p>
+	);
+}
+
+// One button. Signing in is how everyone, new or returning, reaches the
+// right application; the site decides which form they see.
+function PrimaryAction({ signedIn, round }: { signedIn: boolean; round: ApplicationWindow }) {
+	if (signedIn) {
+		return (
+			<Link to="/status" className="btn btn-primary no-underline">
+				Go to my account →
+			</Link>
+		);
+	}
+	return (
 		<Link to="/auth/request" className="btn btn-primary no-underline">
-			Sign in
+			{round === "open" ? "Apply" : "Sign in"}
 		</Link>
 	);
+}
+
+function numberWord(n: number): string {
+	return ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"][n] ?? String(n);
 }
 
 function SectionHead({
@@ -135,7 +196,7 @@ function About() {
 			</p>
 			<p className="mt-4">
 				There aren&rsquo;t lectures to watch. It&rsquo;s a seminar: a group of
-				people doing math together for ten weeks.
+				people doing math together for {numberWord(termWeeks(TERM.key))} weeks.
 			</p>
 			<EndMark />
 		</section>
@@ -143,24 +204,37 @@ function About() {
 }
 
 function Week() {
+	const hours = TERM.problemSessionMinutes / 60;
 	const rows: [string, React.ReactNode][] = [
 		[
-			"90 min · live session",
+			Number.isInteger(hours) ? `${hours} hours · problem session` : `${TERM.problemSessionMinutes} min · problem session`,
 			<>
-				<b>Live session.</b> Your mentor talks for maybe twenty or thirty
+				<b>Problem session.</b> Your mentor talks for maybe twenty or thirty
 				minutes &mdash; a review, some discussion, new ideas &mdash; and then we
 				split into small groups and work on problems for the rest of the
 				session. Most of it is you doing math out loud with other people.
 			</>,
 		],
 		[
-			"90 min · office hour",
+			TERM.officeHoursMinutes ? `${TERM.officeHoursMinutes} min · office hours` : "Office hours",
 			<>
-				<b>Office hour.</b> Optional. Come if you&rsquo;re stuck on the problem
-				set, or if you&rsquo;re ahead and want harder problems, or if you just
-				want to talk about math for a while.
+				<b>Office hours.</b> Come if you&rsquo;re stuck on the problem set, or
+				if you&rsquo;re ahead and want harder problems, or if you just want to
+				talk about math for a while.
 			</>,
 		],
+		...(TERM.oralQuiz
+			? ([
+					[
+						`Every other week · ${TERM.oralQuiz.minutes} min`,
+						<>
+							<b>Group oral quiz.</b> A {TERM.oralQuiz.minutes}-minute oral quiz
+							in a small group, every other week: {numberWord(TERM.oralQuiz.count)}{" "}
+							in the term.
+						</>,
+					],
+				] as [string, React.ReactNode][])
+			: []),
 		[
 			"Your own time",
 			<>
@@ -185,8 +259,8 @@ function Week() {
 		<section id="week" className="pt-14">
 			<SectionHead n={2}>A week at ℝℙ²</SectionHead>
 			<p>
-				Each course meets at a fixed weekly time, which we set once we knew
-				when admitted students were actually available.
+				Each course meets at a fixed weekly time, which we set once we know
+				when admitted students are actually available.
 			</p>
 			<div className="mt-6 border-t border-rule">
 				{rows.map(([when, what], i) => (
@@ -200,16 +274,16 @@ function Week() {
 				))}
 			</div>
 			<p className="mt-5">
-				So: three live hours a week, plus however long you give the problem set.
-				The students who give the problems plenty of time are the ones who get
-				the most out of the experience.
+				{termFormatSentence(TERM.key)} On top of that, however long you give
+				the problem set: the students who give the problems plenty of time are
+				the ones who get the most out of the experience.
 			</p>
 			<EndMark />
 		</section>
 	);
 }
 
-function WhoItsFor() {
+function WhoItsFor({ round }: { round: ApplicationWindow }) {
 	return (
 		<section id="who" className="pt-14">
 			<SectionHead n={3}>Who it&rsquo;s for</SectionHead>
@@ -223,7 +297,7 @@ function WhoItsFor() {
 				The thing we actually look for is whether you like being stuck &mdash;
 				whether you&rsquo;ll sit with a problem for a really long time. If you
 				have ever been unable to put a math problem down even while you were
-				stuck, we hope you&rsquo;ll apply when applications open again.
+				stuck, we hope you&rsquo;ll apply{round === "closed" ? " next time" : ""}.
 			</p>
 			<Note label="Relationship to the residential program">
 				ℝℙ² is a separate activity from the residential, in-person summer
@@ -237,60 +311,44 @@ function WhoItsFor() {
 	);
 }
 
-function Admissions() {
+function Admissions({ round }: { round: ApplicationWindow }) {
 	const items: [string, React.ReactNode][] = [
 		[
-			"August 21",
+			round === "open" ? `Now – ${CLOSES}` : (CLOSES ?? "Soon"),
 			<>
-				Priority application deadline. Late applications were reviewed on a
-				rolling basis while seats remained.
+				{round === "closed"
+					? "Applications closed."
+					: round === "open"
+						? "Applications are open until the end of the day, US Eastern time. There is one deadline."
+						: "Application deadline: the end of the day, US Eastern time. There is one deadline."}
 			</>,
 		],
 		[
-			"September",
-			<>
-				Offers went out with course placement, meeting time, and financial-aid
-				decision, and families confirmed enrollment.
-			</>,
+			formatLongDate(TERM.start),
+			<>Classes start.</>,
 		],
 		[
-			"September 27",
-			<>
-				Classes started. We&rsquo;re in the middle of our first term now.
-			</>,
-		],
-		[
-			"December 12",
-			<>
-				The term ends, after ten weeks of instruction and one week off at
-				Thanksgiving.
-			</>,
-		],
-		[
-			"In the future",
-			<>
-				We expect to open another round of applications. Check back here, or
-				write to us and we&rsquo;ll let you know when it opens.
-			</>,
+			formatLongDate(TERM.end),
+			<>The term ends, after {numberWord(termWeeks(TERM.key))} weeks.</>,
 		],
 	];
 	return (
 		<section id="admissions" className="pt-14 scroll-mt-24">
 			<SectionHead n={4}>Admissions &amp; dates</SectionHead>
 			<p>
-				<b>Applications are closed right now.</b> Our first cohort is in the
-				middle of the term, and we aren&rsquo;t taking new applications for
-				it.
+				The application is short &mdash; we know you are busy. We ask for
+				basic information, a transcript, your weekly availability, your course
+				preferences, and a few short written answers about how you think about
+				math: what you do when you&rsquo;re stuck, how you work with other
+				people. There is no entrance exam. (Those are difficult, anyway, in the
+				age of AI.) We read what you write, and we use the whole pool of
+				applications to decide which courses to run and when sections meet.
 			</p>
 			<p className="mt-4">
-				When applications open again, the application will be short &mdash; we
-				know you are busy. We ask for basic information, a transcript, your
-				weekly availability, your course preferences, and a few short written
-				answers about how you think about math: what you do when you&rsquo;re
-				stuck, how you work with other people. There is no entrance exam.
-				(Those are difficult, anyway, in the age of AI.) We read what you
-				write, and we use the whole pool of applications to decide which
-				courses to run and when sections meet.
+				Applied before, or taking an ℝℙ² course now? Sign in with the account
+				you already have. If you applied before you can reuse your earlier
+				essays; if you&rsquo;ve taken a course with us, you&rsquo;ll answer a
+				short reflection on it as well.
 			</p>
 			<ol className="mt-6 border-l-2 border-rule pl-6 space-y-6">
 				{items.map(([d, t], i) => (
@@ -314,7 +372,8 @@ function Tuition() {
 		<section id="tuition" className="pt-14 pb-14 scroll-mt-24">
 			<SectionHead n={5}>Tuition &amp; financial aid</SectionHead>
 			<p>
-				Tuition for the ten-week term is <b>$1,500</b>. That covers our costs:
+				Tuition for the {numberWord(termWeeks(TERM.key))}-week {TERM.label} term
+				is <b>{formatCents(TERM.tuitionCents)}</b>. That covers our costs:
 				instruction, materials, feedback, and community programming.
 			</p>
 			<p className="mt-4">
@@ -329,7 +388,7 @@ function Tuition() {
 	);
 }
 
-function ClosingCTA({ signedIn }: { signedIn: boolean }) {
+function ClosingCTA({ signedIn, round }: { signedIn: boolean; round: ApplicationWindow }) {
 	return (
 		<div className="border-t border-rule bg-accent-soft mt-14">
 			<div className="max-w-3xl mx-auto px-6 py-14 text-center">
@@ -337,15 +396,19 @@ function ClosingCTA({ signedIn }: { signedIn: boolean }) {
 					Think deeply of simple things.
 				</h2>
 				<p className="mt-3 text-ink/85">
-					Our first term is underway, and applications are closed.
+					{TERM.label} runs {formatTermDates(TERM.key)}.
 					<br />
-					We expect to open another round of applications in the future.
+					{round === "open"
+						? `Applications are open until ${CLOSES}.`
+						: round === "closed"
+							? "Applications for it have closed."
+							: "Applications open soon."}
 				</p>
 				<div className="mt-6 flex justify-center flex-wrap gap-4">
-					<AccountLink signedIn={signedIn} />
+					<PrimaryAction signedIn={signedIn} round={round} />
 				</div>
 				<p className="mt-8 text-sm text-muted">
-					Questions, or want to hear when applications reopen? Write to us at{" "}
+					Questions? Write to us at{" "}
 					<a
 						href="mailto:ross@rossprogram.org"
 						className="font-sans text-ink no-underline hover:underline"

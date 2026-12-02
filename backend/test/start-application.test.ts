@@ -1,7 +1,7 @@
 /*
  * Starting a Winter 2027 application, with applications open.
  *
- * APPLICATIONS_OPEN is a constant (false until Phase 1 ships), so it is
+ * applicationsOpen() is false until the round is launched, so it is
  * mocked here: what is under test is what happens once it is true.
  */
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
@@ -28,7 +28,7 @@ vi.mock('../src/integrations/storage/index.js', async (importOriginal) => ({
 }));
 vi.mock('@rp2/shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@rp2/shared')>()),
-  APPLICATIONS_OPEN: true,
+  applicationsOpen: () => true,
 }));
 
 const { db } = await import('../src/db/client.js');

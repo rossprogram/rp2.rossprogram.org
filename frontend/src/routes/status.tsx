@@ -6,7 +6,7 @@ import { useApplication } from '../features/applicant/useApplication';
 import { OfferPanel } from '../features/offer/OfferPanel';
 import { ApplicationsClosed } from '../features/applicant/ApplicationsClosed';
 import { StartApplicationCard } from '../features/applicant/StartApplicationCard';
-import { APPLICATIONS_OPEN } from '@rp2/shared';
+import { applicationsOpen } from '@rp2/shared';
 
 async function ensureAuth({
   context,
@@ -34,7 +34,7 @@ function StatusPage() {
     // An unfinished draft from an earlier term cannot be finished; the new
     // round's application is the way in.
     if (startCard) return <Prose>{startCard}</Prose>;
-    if (!APPLICATIONS_OPEN) return <ApplicationsClosed />;
+    if (!applicationsOpen()) return <ApplicationsClosed />;
     return (
       <Prose>
         <p className="smallcaps text-accent mb-6">Application status</p>

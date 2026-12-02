@@ -111,3 +111,86 @@ export function termIndex(key: string): number {
 export function termLabel(key: string): string {
   return TERMS.find((t) => t.key === key)?.label ?? key;
 }
+
+/* ==================== the application window ==================== */
+
+/**
+ * Flipped to true by hand when the Winter 2027 application goes live. Until
+ * then the site describes the round as opening soon. Closing is automatic:
+ * see applicationWindow().
+ */
+export const APPLICATIONS_LAUNCHED = false;
+
+export type ApplicationWindow = 'not_yet_open' | 'open' | 'closed';
+
+/** Today as 'YYYY-MM-DD' in the program's time zone (America/New_York). */
+export function todayInProgramTimeZone(now: Date = new Date()): string {
+  // en-CA formats as YYYY-MM-DD.
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
+/**
+ * Whether APPLICATION_TERM_KEY is taking applications right now.
+ *
+ * A function, not a constant, so a server that has been up for a week still
+ * closes the round at the end of the deadline day, New York time. The
+ * deadline is a calendar day, compared as a string, as offer deadlines are.
+ */
+export function applicationWindow(now: Date = new Date()): ApplicationWindow {
+  const close = termByKey(APPLICATION_TERM_KEY).applicationsClose;
+  if (close !== null && todayInProgramTimeZone(now) > close) return 'closed';
+  return APPLICATIONS_LAUNCHED ? 'open' : 'not_yet_open';
+}
+
+export function applicationsOpen(now: Date = new Date()): boolean {
+  return applicationWindow(now) === 'open';
+}
+
+/* ==================== copy ==================== */
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** 'YYYY-MM-DD' as "January 3, 2027". */
+export function formatLongDate(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${MONTHS[(m ?? 1) - 1]} ${d}, ${y}`;
+}
+
+/** "January 3 – March 13, 2027", or with both years when they differ. */
+export function formatTermDates(key: string): string {
+  const t = TERMS.find((x) => x.key === key) ?? TERMS[0]!;
+  const [sy, sm, sd] = t.start.split('-').map(Number);
+  const [ey] = t.end.split('-').map(Number);
+  const start = sy === ey ? `${MONTHS[(sm ?? 1) - 1]} ${sd}` : formatLongDate(t.start);
+  return `${start} – ${formatLongDate(t.end)}`;
+}
+
+/**
+ * The weekly commitment in one sentence, e.g. "Each week has one 2-hour
+ * problem session and one office hours session. Every other week there's
+ * also a 30-minute group oral quiz (5 in total)."
+ */
+export function termFormatSentence(key: string): string {
+  const t = TERMS.find((x) => x.key === key) ?? TERMS[0]!;
+  const hours = t.problemSessionMinutes / 60;
+  const length = Number.isInteger(hours) ? `${hours}-hour` : `${t.problemSessionMinutes}-minute`;
+  const office = t.officeHoursMinutes
+    ? `one ${t.officeHoursMinutes}-minute office hours session`
+    : 'one office hours session';
+  const base = `Each week has one ${length} problem session and ${office}.`;
+  return t.oralQuiz
+    ? `${base} Every other week there’s also a ${t.oralQuiz.minutes}-minute group oral quiz (${t.oralQuiz.count} in total).`
+    : base;
+}
+
+/** "Fall 2026 ran ten weeks…"-style length: whole weeks from start to end. */
+export function termWeeks(key: string): number {
+  const t = TERMS.find((x) => x.key === key) ?? TERMS[0]!;
+  const days = (Date.parse(`${t.end}T00:00:00Z`) - Date.parse(`${t.start}T00:00:00Z`)) / 86_400_000;
+  return Math.round((days + 1) / 7) - t.breaks.length;
+}

@@ -781,6 +781,7 @@ export function loadOfferEnvelope(
       cohort: o.cohort,
       problemSession: o.problemSession,
       officeHours: o.officeHours,
+      term: app.term,
       tuitionCents: tuitionCentsFor(app.term),
       aidAmountCents: o.aidAmountCents,
       amountDueCents: o.amountDueCents,

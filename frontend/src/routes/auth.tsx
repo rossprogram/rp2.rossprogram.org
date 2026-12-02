@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { rootRoute } from './root';
 import { Prose } from '../components/Layout';
 import { api, ApiError, requestSignInLink, type SignInRole } from '../api/client';
-import { APPLICATIONS_OPEN } from '@rp2/shared';
+import { applicationsOpen } from '@rp2/shared';
+import { roundClosedSentence } from '../features/applicant/roundCopy';
 
 const RequestSearch = z.object({
   role: z.enum(['applicant', 'guardian']).optional(),
@@ -56,11 +57,15 @@ function RequestLinkPage() {
       <p className="text-muted mb-8">
         We will email you a one-time sign-in link. No password required.
       </p>
-      {!APPLICATIONS_OPEN && (
+      {applicationsOpen() ? (
+        <p className="mb-8 max-w-md text-sm text-ink/85">
+          Applied before or taken an RP2 course? Sign in with your existing
+          account. Please don&rsquo;t create a new one.
+        </p>
+      ) : (
         <p className="mb-8 max-w-md pl-5 py-4 pr-5 bg-accent-soft border-l-2 border-accent">
-          We&rsquo;re not accepting new applications right now. Families
-          already in the program can sign in as usual; we expect to open
-          another round of applications in the future.
+          {roundClosedSentence()} Families already in the program can sign in
+          as usual.
         </p>
       )}
 
@@ -81,7 +86,7 @@ function RequestLinkPage() {
             <span>
               <b>A student</b>{' '}
               <span className="text-muted italic">
-                {APPLICATIONS_OPEN ? 'applying to ℝℙ²' : 'in ℝℙ²'}
+                {applicationsOpen() ? 'applying to ℝℙ²' : 'in ℝℙ²'}
               </span>
             </span>
           </label>

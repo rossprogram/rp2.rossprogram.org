@@ -12,8 +12,8 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import { offerApplication } from '../db/queries/applications.js';
 import { nanoid } from 'nanoid';
 import {
-  AGREEMENTS,
-  agreementByKey,
+  agreementFor,
+  agreementsFor,
   agreementCanonicalText,
   type AgreementDocument,
   type AgreementKey,
@@ -79,7 +79,16 @@ export type AgreementState = {
   guardianContact: { email: string; phone: string; altPhone: string | null } | null;
 };
 
+/** The term an application belongs to, which decides its documents. */
+export function termOf(applicationId: string): string {
+  return (
+    db.select({ term: application.term }).from(application).where(eq(application.id, applicationId)).get()
+      ?.term ?? 'fall-2026'
+  );
+}
+
 export function agreementStateFor(applicationId: string): AgreementState {
+  const term = termOf(applicationId);
   const rows = db
     .select()
     .from(agreementSignature)
@@ -87,7 +96,7 @@ export function agreementStateFor(applicationId: string): AgreementState {
     .all();
 
   const signatures: SignatureRecord[] = rows.map((r) => {
-    const doc = agreementByKey(r.document);
+    const doc = agreementFor(term, r.document);
     return {
       document: r.document,
       signerKind: r.signerKind,
@@ -99,7 +108,7 @@ export function agreementStateFor(applicationId: string): AgreementState {
   });
 
   const outstanding: { document: AgreementKey; signerKind: SignerKind }[] = [];
-  for (const doc of AGREEMENTS) {
+  for (const doc of agreementsFor(term)) {
     for (const signer of doc.signers) {
       const has = rows.some((r) => r.document === doc.key && r.signerKind === signer);
       if (!has) outstanding.push({ document: doc.key, signerKind: signer });
@@ -187,7 +196,7 @@ function assertRightPerson(
  * quietly move the timestamp that evidences consent.
  */
 export function signAgreement(input: SignInput): { created: boolean; state: AgreementState } {
-  const doc = agreementByKey(input.document);
+  const doc = agreementFor(termOf(input.applicationId), input.document);
   if (!doc) {
     throw new AgreementError('unknown_document', 'No such agreement.', 404);
   }
@@ -294,6 +303,7 @@ export function isCleared(applicationId: string): boolean {
 
 export type OutstandingFamily = {
   applicationId: string;
+  term: string;
   studentEmail: string;
   guardianEmail: string | null;
   guardianAccepted: boolean;
@@ -312,6 +322,7 @@ export function outstandingFamilies(): OutstandingFamily[] {
   const rows = db
     .select({
       applicationId: application.id,
+      term: application.term,
       applicantUserId: application.applicantUserId,
       studentEmail: user.email,
     })
@@ -337,7 +348,7 @@ export function outstandingFamilies(): OutstandingFamily[] {
   for (const r of rows) {
     const mine = signed.filter((s) => s.applicationId === r.applicationId);
     const outstanding: { document: AgreementKey; signerKind: SignerKind }[] = [];
-    for (const doc of AGREEMENTS) {
+    for (const doc of agreementsFor(r.term)) {
       for (const signer of doc.signers) {
         if (!mine.some((s) => s.document === doc.key && s.signerKind === signer)) {
           outstanding.push({ document: doc.key, signerKind: signer });
@@ -349,6 +360,7 @@ export function outstandingFamilies(): OutstandingFamily[] {
     const g = guardianBy.get(r.applicationId);
     out.push({
       applicationId: r.applicationId,
+      term: r.term,
       studentEmail: r.studentEmail,
       guardianEmail: g?.email ?? null,
       guardianAccepted: g?.acceptedAt != null,
@@ -546,6 +558,7 @@ export function suspectSignatures(): SuspectSignature[] {
   const apps = db
     .select({
       applicationId: application.id,
+      term: application.term,
       studentEmail: user.email,
     })
     .from(application)
@@ -627,7 +640,7 @@ export function suspectSignatures(): SuspectSignature[] {
     // nothing from the application, which is the point: it still works when
     // the guardian name on file is wrong or is a name they never sign with.
     if (!oneNamedFamily) {
-      for (const doc of AGREEMENTS) {
+      for (const doc of agreementsFor(a.term)) {
         const st = mine.find((r) => r.document === doc.key && r.signerKind === 'student');
         const gu = mine.find((r) => r.document === doc.key && r.signerKind === 'guardian');
         if (!st || !gu || !sameName(st.typedName, gu.typedName)) continue;

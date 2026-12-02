@@ -11,7 +11,8 @@ import {
   inviteApplicantFromParent,
 } from '../api/client';
 import type { GuardianApplicantSummary } from '../api/client';
-import { APPLICATIONS_OPEN, termLabel } from '@rp2/shared';
+import { applicationsOpen, termLabel } from '@rp2/shared';
+import { roundClosedSentence } from '../features/applicant/roundCopy';
 
 async function ensureGuardian() {
   const me = await fetchMe();
@@ -59,7 +60,7 @@ function ParentIndex() {
             ))}
           </ol>
 
-          {APPLICATIONS_OPEN && (
+          {applicationsOpen() && (
           <div className="mt-12">
             <details className="border-t border-rule pt-6">
               <summary className="cursor-pointer smallcaps text-accent">
@@ -78,13 +79,11 @@ function ParentIndex() {
 }
 
 function EmptyState() {
-  if (!APPLICATIONS_OPEN) {
+  if (!applicationsOpen()) {
     return (
       <div className="mt-4 max-w-2xl">
         <p className="mb-6">
-          You&rsquo;re signed in. We&rsquo;re not accepting new applications
-          right now &mdash; our first term is underway &mdash; but we expect to
-          open another round of applications in the future.
+          You&rsquo;re signed in. {roundClosedSentence()}
         </p>
         <p className="text-muted">
           Questions? Write to us at{' '}

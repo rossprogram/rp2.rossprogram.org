@@ -208,7 +208,11 @@ export async function sendEnrolledEmails(applicationId: string): Promise<void> {
   const summary = offerSummaryFor(applicationId);
   const name = studentNameFor(applicationId);
 
+  const term =
+    db.select({ term: application.term }).from(application).where(eq(application.id, applicationId)).get()
+      ?.term ?? 'fall-2026';
   const mail = renderEnrolledEmail({
+    term,
     studentName: name,
     courseLabel: summary?.courseLabel ?? null,
     section: summary?.section ?? null,

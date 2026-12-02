@@ -1,5 +1,8 @@
 import { createRoute, Link } from '@tanstack/react-router';
 import { rootRoute } from './root';
+import { APPLICATION_TERM_KEY, formatTermDates, termByKey } from '@rp2/shared';
+
+const TERM = termByKey(APPLICATION_TERM_KEY);
 
 const COURSES: { tag: string; title: string; body: React.ReactNode }[] = [
   {
@@ -57,15 +60,16 @@ const COURSES: { tag: string; title: string; body: React.ReactNode }[] = [
 function CoursesPage() {
   return (
     <main className="max-w-3xl mx-auto px-6 py-12">
-      <p className="smallcaps text-accent mb-6">Courses · Fall 2026</p>
+      <p className="smallcaps text-accent mb-6">Courses · {TERM.label}</p>
       <h1 className="font-serif text-4xl font-semibold leading-tight mb-6">
-        The Fall 2026 courses.
+        The {TERM.label} courses.
       </h1>
       <p>
-        Each student enrolls in one course for the term. These are the courses
-        planned for the pilot; the final list, and the number of sections of
-        each, will depend on applicant interest and scheduling, so the
-        application asks you to rank your preferences.
+        Each student enrolls in one course for the term, which runs{' '}
+        {formatTermDates(TERM.key)}. The number of sections of each course
+        depends on applicant interest and scheduling, so the application asks
+        you to rank every course you&rsquo;d be happy to take. If you&rsquo;ve
+        taken one of these with us already, you can rank the others.
       </p>
 
       <div className="mt-8 border-t border-rule">

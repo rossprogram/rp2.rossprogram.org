@@ -16,7 +16,7 @@ import {
 import { guardianForApplication } from '../db/queries/guardians.js';
 import {
   APPLICATION_TERM_KEY,
-  APPLICATIONS_OPEN,
+  applicationsOpen,
   normalizeTimeZone,
   ESSAY_CHOICES_KEY,
   missingRequired,
@@ -218,7 +218,7 @@ export function getOrCreateApplicationForTerm(
  * guardian sign-off is required again every term.
  */
 export async function startApplication(userId: string): Promise<ApplicantApplication> {
-  if (!APPLICATIONS_OPEN) throw new ApplicationsClosed();
+  if (!applicationsOpen()) throw new ApplicationsClosed();
   const app = getOrCreateApplicationForTerm(userId, APPLICATION_TERM_KEY);
   if (app.created) await notifyExistingGuardian(userId, app.id);
   const { created: _created, ...rest } = app;
@@ -333,7 +333,7 @@ export function loadApplicationView(userId: string): ApplicantApplication & {
     responses,
     // Whether this person can begin an application for the open term: they
     // are looking at an earlier term's application and the round is open.
-    canStartApplication: APPLICATIONS_OPEN && app.term !== APPLICATION_TERM_KEY,
+    canStartApplication: applicationsOpen() && app.term !== APPLICATION_TERM_KEY,
     applicationTerm: APPLICATION_TERM_KEY,
     // Earlier essays this applicant may keep. Only offered while editing.
     previousAnswers: app.status === 'draft' ? keepableAnswers(rowFor(app.id)) : {},
@@ -731,7 +731,7 @@ function syncCoursePreferences(applicationId: string, value: unknown): void {
  */
 export function isDraftFrozen(app: { status: ApplicationStatus; term: string }): boolean {
   if (app.status !== 'draft') return false;
-  return !APPLICATIONS_OPEN || app.term !== APPLICATION_TERM_KEY;
+  return !applicationsOpen() || app.term !== APPLICATION_TERM_KEY;
 }
 
 function assertAcceptingDraft(app: { status: ApplicationStatus; term: string }): void {

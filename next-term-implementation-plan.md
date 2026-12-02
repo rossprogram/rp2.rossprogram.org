@@ -228,6 +228,35 @@ comes after offers, and section rows are already term-keyed).
   material? (Step 4 updated the text and the effective date; whoever owns
   the policy should review it, as the spec suggests.)
 
+## Step 5 status: done (term copy)
+
+- `applicationWindow()` replaces the `APPLICATIONS_OPEN` constant:
+  'not_yet_open' until `APPLICATIONS_LAUNCHED` is flipped by hand, 'open'
+  after, and 'closed' automatically once Dec 14 has ended in New York. A
+  function, so a long-running server closes on time. **Launching = set
+  `APPLICATIONS_LAUNCHED = true` in shared/src/terms.ts and deploy.**
+- Landing page rewritten around the open round, all from the term registry:
+  three states, one Apply button, the spec's "Applied before…" line, the
+  2-hour + office hours + oral quiz format, Jan 3 – Mar 13, $2,250, the
+  Dec 14 deadline. No decision date anywhere (also removed the old
+  "September" decisions entry).
+- Courses, parents, FAQ, sign-in, frozen-draft and parent-portal copy
+  follow the open round. The application shows a "Winter 2027 at a glance"
+  box (dates, weekly format, tuition) on its first page and above Submit.
+- Things a family sees about THEIR application use its own term: parent
+  portal summary, offer terms, enrollment and signature-reminder emails,
+  agreement pages. A fall family still sees fall.
+- Agreements are per term. Winter's participation agreement is a new
+  version (2026-12-02) built from the fall text, differing only in its
+  dates sentence; fall's documents hash exactly as before (pinned by test),
+  so no fall signature goes stale.
+
+Flagged, not changed (policy/legal text):
+- The Code of Conduct commits students to "attend their section's weekly
+  problem session and office hours". Should the oral quizzes be added for
+  winter? That would be a new Code of Conduct version.
+- Terms of Use still say "the ten-week pilot term".
+
 ## Step 4 status: done (marketing consent capture)
 
 - `marketing_consent_event` (migration 0016), append-only: opt_in,

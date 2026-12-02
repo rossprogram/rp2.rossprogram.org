@@ -13,7 +13,7 @@ import {
   useSaveResponses,
 } from '../features/applicant/useApplication';
 import {
-  APPLICATIONS_OPEN,
+  applicationsOpen,
   readEssayChoices,
   sectionBySlug,
   questionsInSection,
@@ -44,7 +44,7 @@ async function ensureAuthAndSection({
   // An earlier term's unfinished draft is frozen; /status offers the new one.
   if (app.canStartApplication && app.status === 'draft') throw redirect({ to: '/status' });
   // /apply explains that applications are closed.
-  if (!APPLICATIONS_OPEN && app.status === 'draft') throw redirect({ to: '/apply' });
+  if (!applicationsOpen() && app.status === 'draft') throw redirect({ to: '/apply' });
 }
 
 function SectionPage() {

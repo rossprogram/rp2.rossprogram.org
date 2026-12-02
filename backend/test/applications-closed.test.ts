@@ -1,5 +1,5 @@
 /*
- * With APPLICATIONS_OPEN false, nobody can start or finish an application,
+ * With applicationsOpen() false, nobody can start or finish an application,
  * but anyone already submitted — including a family still waiting on the
  * guardian's signature — carries on as before.
  */
@@ -21,7 +21,7 @@ const { db } = await import('../src/db/client.js');
 const schema = await import('../src/db/schema.js');
 const { runMigrations } = await import('../src/db/migrate.js');
 const { build } = await import('../src/server.js');
-const { APPLICATIONS_OPEN } = await import('@rp2/shared');
+const { applicationsOpen } = await import('@rp2/shared');
 
 type App = Awaited<ReturnType<typeof build>>;
 let app: App;
@@ -61,7 +61,7 @@ beforeEach(() => {
   db.delete(schema.user).run();
 });
 
-describe.runIf(!APPLICATIONS_OPEN)('applications closed', () => {
+describe.runIf(!applicationsOpen())('applications closed', () => {
   it('refuses to save a draft', async () => {
     const s = seed('draft');
     const res = await app.inject({

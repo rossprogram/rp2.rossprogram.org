@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { AGREEMENTS, AGREEMENT_KEYS, SIGNER_KINDS, agreementByKey } from '@rp2/shared';
+import { AGREEMENT_KEYS, CURRENT_TERM_KEY, SIGNER_KINDS, agreementFor, agreementsFor } from '@rp2/shared';
 import { env } from '../env.js';
 import { requireAuth } from '../auth/session.js';
 import { requestGuardianInvite } from '../auth/magic-link.js';
@@ -50,8 +50,9 @@ const ReconcileBody = z.object({
   allowCreate: z.boolean().default(false),
 });
 
+// Titles are the same in every term; the chase list is the current term's.
 function documentTitle(key: string): string {
-  return agreementByKey(key)?.title ?? key;
+  return agreementFor(CURRENT_TERM_KEY, key)?.title ?? key;
 }
 
 /** "Code of Conduct (participant)" — what a person actually recognises. */
@@ -72,7 +73,7 @@ export async function registerAdminOnboardingRoutes(app: FastifyInstance): Promi
     const names = studentNamesForMany(families.map((f) => f.applicationId));
 
     return {
-      documents: AGREEMENTS.map((d) => ({ key: d.key, title: d.title, version: d.version })),
+      documents: agreementsFor(CURRENT_TERM_KEY).map((d) => ({ key: d.key, title: d.title, version: d.version })),
       outstandingCount: families.length,
       /* Guardians who never accepted their invite cannot sign at all — a
        * reminder about signing is the wrong email for them. */
@@ -190,6 +191,7 @@ export async function registerAdminOnboardingRoutes(app: FastifyInstance): Promi
       const jobs: (() => Promise<void>)[] = [
         async () => {
           const mail = renderSignatureReminderEmail({
+            term: f.term,
             studentName,
             recipientKind: 'student',
             ownOutstanding: studentOwes,
@@ -208,6 +210,7 @@ export async function registerAdminOnboardingRoutes(app: FastifyInstance): Promi
             await requestGuardianInvite(guardianEmail, studentName ?? '');
           } else {
             const mail = renderSignatureReminderEmail({
+              term: f.term,
               studentName,
               recipientKind: 'guardian',
               ownOutstanding: guardianOwes,

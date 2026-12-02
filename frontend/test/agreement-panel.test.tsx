@@ -35,6 +35,7 @@ const PARTICIPATION: AgreementDoc = {
 function env(over: Partial<AgreementEnvelope> = {}): AgreementEnvelope {
   return {
     applicationId: 'app1',
+    term: 'fall-2026',
     documents: [CONDUCT, PARTICIPATION],
     signatures: [],
     outstanding: [],

@@ -16,14 +16,16 @@ import { buildFormContext } from '../features/applicant/formContext';
 import { useApplication } from '../features/applicant/useApplication';
 import { SavedIndicator } from '../features/applicant/SavedIndicator';
 import {
-  APPLICATIONS_OPEN,
+  applicationsOpen,
   MARKETING_WORDING,
   SECTIONS,
   courseLabel,
   questionByKey,
   termLabel,
   type StudentMarketingState,
+  type TermKey,
 } from '@rp2/shared';
+import { TermSummary } from '../features/applicant/TermSummary';
 import {
   sectionProgress,
   firstIncompleteSlug,
@@ -77,7 +79,7 @@ function ApplyIndex() {
       ? ((submit.error.body as { missing?: string[] }).missing ?? [])
       : [];
 
-  if (!APPLICATIONS_OPEN && q.data?.status === 'draft') return <ApplicationsClosed />;
+  if (!applicationsOpen() && q.data?.status === 'draft') return <ApplicationsClosed />;
 
   return (
     <Prose>
@@ -104,6 +106,8 @@ function ApplyIndex() {
         Save your work at any time — everything you type autosaves. You can return
         to any section in any order before submitting.
       </p>
+
+      {q.data && <TermSummary term={q.data.term as TermKey} />}
 
       <GuardianStatusPanel
         guardian={q.data?.guardian}
@@ -141,6 +145,8 @@ function ApplyIndex() {
       </ol>
 
       <hr />
+
+      {q.data?.status === 'draft' && <TermSummary term={q.data.term as TermKey} compact />}
 
       {q.data?.status === 'draft' && <StudentMarketing state={q.data.marketing} />}
 

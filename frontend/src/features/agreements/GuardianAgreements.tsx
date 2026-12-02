@@ -1,3 +1,4 @@
+import { termStartDay } from '../applicant/roundCopy';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -57,8 +58,8 @@ export function GuardianAgreements({ appId }: { appId: string }) {
       <h2 className="font-serif text-2xl mb-2">Program agreements</h2>
       <p className="text-muted mb-6">
         Both you and {env.studentName ?? 'your student'} sign the Code of
-        Conduct and the Program Participation Agreement before classes begin on
-        September 27.
+        Conduct and the Program Participation Agreement before classes begin on{' '}
+        {termStartDay(env.term)}.
       </p>
       <AgreementPanel
         env={env}

@@ -1,9 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { UpsertResponsesBody } from '@rp2/shared';
+import { UpsertResponsesBody, type TermKey } from '@rp2/shared';
+import { EssayNotKeepable, keepEssay } from '../services/essays.js';
+import { applicationForTerm } from '../db/queries/applications.js';
 import { requireAuth } from '../auth/session.js';
 import {
+  ApplicationIncomplete,
   ApplicationLocked,
+  InvalidResponse,
   ApplicationsClosed,
   GuardianEmailLocked,
   isDraftFrozen,
@@ -129,6 +133,9 @@ export async function registerApplicationRoutes(app: FastifyInstance): Promise<v
         if (err instanceof GuardianEmailLocked) {
           return reply.code(409).send({ error: 'guardian_email_locked', reason: err.reason });
         }
+        if (err instanceof InvalidResponse) {
+          return reply.code(400).send({ error: 'invalid_response', key: err.key, reason: err.reason });
+        }
         throw err;
       }
     },
@@ -141,12 +148,38 @@ export async function registerApplicationRoutes(app: FastifyInstance): Promise<v
       try {
         return submitApplication(req.currentUser!.id);
       } catch (err) {
+        if (err instanceof ApplicationIncomplete) {
+          return reply.code(409).send({ error: 'incomplete', missing: err.missing });
+        }
         if (err instanceof ApplicationsClosed) {
           return reply.code(409).send({ error: 'applications_closed' });
         }
         if (err instanceof ApplicationLocked) {
           return reply.code(409).send({ error: 'application_locked', status: err.status });
         }
+        throw err;
+      }
+    },
+  );
+
+  // Keep the earlier answer to a reusable essay. The server copies the text
+  // itself; see services/essays.ts.
+  app.post(
+    '/api/application/me/essays/:key/keep',
+    { preHandler: requireAuth() },
+    async (req, reply) => {
+      const { key } = req.params as { key: string };
+      const appRow = resolveApplicantApplication(req.currentUser!.id);
+      if (appRow.status !== 'draft') {
+        return reply.code(409).send({ error: 'application_locked', status: appRow.status });
+      }
+      if (isDraftFrozen(appRow)) return reply.code(409).send({ error: 'applications_closed' });
+      const row = applicationForTerm(req.currentUser!.id, appRow.term as TermKey)!;
+      try {
+        const choice = keepEssay(row, key, Math.floor(Date.now() / 1000));
+        return { choice };
+      } catch (err) {
+        if (err instanceof EssayNotKeepable) return reply.code(404).send({ error: 'not_keepable' });
         throw err;
       }
     },

@@ -2,6 +2,7 @@ export * from './auth.js';
 export * from './terms.js';
 export * from './application.js';
 export * from './questions.js';
+export * from './form.js';
 export * from './offers.js';
 export * from './agreements.js';
 export * from './discord.js';

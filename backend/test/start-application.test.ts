@@ -358,3 +358,155 @@ describe('naming a different guardian for the new term', () => {
     expect(guardianOf(s.winterId)).toBe(s.guardianId);
   });
 });
+
+describe('the winter form', () => {
+  async function started(status: 'enrolled' | 'rejected' = 'enrolled') {
+    const s = seed(status);
+    const winter = await startApplication(s.studentId);
+    return { ...s, winterId: winter.id };
+  }
+
+  function responsesOf(appId: string): Record<string, unknown> {
+    return Object.fromEntries(
+      db
+        .select()
+        .from(schema.applicationResponse)
+        .where(eq(schema.applicationResponse.applicationId, appId))
+        .all()
+        .map((r) => [r.questionKey, JSON.parse(r.value)]),
+    );
+  }
+
+  /** Everything a returning student must answer, except the keepable essay. */
+  const COMPLETE = {
+    student_email: 'student@example.com',
+    student_location: 'London, UK',
+    confirm_details: true,
+    prior_ross_applied: 'no',
+    prior_ross_attended: 'no',
+    about_yourself: 'I like engines.',
+    availability: [{ weekday: 0, startMin: 600, endMin: 780 }],
+    guardian_relationship: 'parent',
+    confirm_guardian: true,
+    course_preferences: ['topology', 'ggt'],
+    first_choice_reason: 'Open sets.',
+    proof_experience: 'some',
+    reflection_1: 'The game of Nim.',
+    reflection_2: 'More proofs.',
+    idea_shift: 'Compactness.',
+    when_lost: 'Draw a picture.',
+    collaboration: 'Listen first.',
+    participation_style: 'speaks_up',
+    aid_level: 'none',
+    student_signature: { typed: 'Ada Lovelace', at: 1 },
+  };
+
+  it('offers the earlier essay to keep, but never "why this course"', async () => {
+    const s = await started();
+    const view = (await call(s.studentId, 'GET', '/api/application/me')).json();
+    expect(view.previousAnswers.math_stuck_story).toEqual({
+      text: 'An essay',
+      applicationId: s.fallId,
+      term: 'fall-2026',
+    });
+    expect(view.previousAnswers).not.toHaveProperty('first_choice_reason');
+    // Offered, not copied: the essay starts empty until they choose.
+    expect(view.responses).not.toHaveProperty('math_stuck_story');
+  });
+
+  it('keeps an essay by copying it server-side and recording where it came from', async () => {
+    const s = await started();
+    const res = await call(s.studentId, 'POST', '/api/application/me/essays/math_stuck_story/keep');
+    expect(res.statusCode).toBe(200);
+    const r = responsesOf(s.winterId);
+    expect(r.math_stuck_story).toBe('An essay');
+    expect(r.essay_choices).toEqual({
+      math_stuck_story: { mode: 'keep', sourceApplicationId: s.fallId, promptVersion: 1 },
+    });
+  });
+
+  it('records a written essay as new, replacing an earlier keep', async () => {
+    const s = await started();
+    await call(s.studentId, 'POST', '/api/application/me/essays/math_stuck_story/keep');
+    await call(s.studentId, 'PATCH', '/api/application/me/responses', {
+      responses: { math_stuck_story: 'An essay, revised' },
+    });
+    expect(responsesOf(s.winterId).essay_choices).toEqual({
+      math_stuck_story: { mode: 'new', sourceApplicationId: null, promptVersion: 1 },
+    });
+  });
+
+  it('refuses to keep an essay with no earlier answer, or one that is not reusable', async () => {
+    const s = await started();
+    for (const key of ['idea_shift', 'first_choice_reason', 'nonsense']) {
+      const res = await call(s.studentId, 'POST', `/api/application/me/essays/${key}/keep`);
+      expect(res.statusCode).toBe(404);
+    }
+  });
+
+  it('does not offer an answer given to an older version of the prompt', async () => {
+    const s = seed('rejected');
+    answer(s.fallId, 'essay_choices', {
+      math_stuck_story: { mode: 'new', sourceApplicationId: null, promptVersion: 0 },
+    });
+    await startApplication(s.studentId);
+    const view = (await call(s.studentId, 'GET', '/api/application/me')).json();
+    expect(view.previousAnswers).not.toHaveProperty('math_stuck_story');
+  });
+
+  it('will not let the client write the record of choices itself', async () => {
+    const s = await started();
+    const res = await call(s.studentId, 'PATCH', '/api/application/me/responses', {
+      responses: { essay_choices: { math_stuck_story: { mode: 'keep', sourceApplicationId: 'x', promptVersion: 1 } } },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: 'invalid_response', reason: 'reserved' });
+  });
+
+  it('refuses a course the student has already taken', async () => {
+    const s = await started();
+    const res = await call(s.studentId, 'PATCH', '/api/application/me/responses', {
+      responses: { course_preferences: ['topology', 'cgt'] },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ key: 'course_preferences', reason: 'course_completed' });
+  });
+
+  it("lets a returning applicant rank any course, since they haven't taken one", async () => {
+    const s = await started('rejected');
+    const res = await call(s.studentId, 'PATCH', '/api/application/me/responses', {
+      responses: { course_preferences: ['cgt'] },
+    });
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('refuses an incomplete submit, naming what is missing', async () => {
+    const s = await started();
+    await call(s.studentId, 'PATCH', '/api/application/me/responses', { responses: COMPLETE });
+    const res = await call(s.studentId, 'POST', '/api/application/me/submit');
+    expect(res.statusCode).toBe(409);
+    // No choice made on the keepable essay, and no transcript uploaded.
+    expect(res.json()).toEqual({ error: 'incomplete', missing: ['transcript', 'math_stuck_story'] });
+  });
+
+  it('accepts a complete returning-student application', async () => {
+    const s = await started();
+    await call(s.studentId, 'PATCH', '/api/application/me/responses', { responses: COMPLETE });
+    await call(s.studentId, 'POST', '/api/application/me/essays/math_stuck_story/keep');
+    db.insert(schema.applicationFile)
+      .values({
+        id: nanoid(),
+        applicationId: s.winterId,
+        kind: 'transcript',
+        storageKey: 'k',
+        filename: 't.pdf',
+        contentType: 'application/pdf',
+        size: 1,
+        uploadedByUserId: s.studentId,
+      })
+      .run();
+    const res = await call(s.studentId, 'POST', '/api/application/me/submit');
+    expect(res.statusCode).toBe(200);
+    expect(res.json().status).toBe('awaiting_guardian');
+  });
+});

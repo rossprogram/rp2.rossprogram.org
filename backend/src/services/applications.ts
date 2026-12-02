@@ -18,8 +18,12 @@ import {
   APPLICATION_TERM_KEY,
   APPLICATIONS_OPEN,
   normalizeTimeZone,
+  ESSAY_CHOICES_KEY,
+  missingRequired,
   type ApplicantType,
   type ApplicationStatus,
+  type FormContext,
+  type PreviousAnswer,
   type TermKey,
 } from '@rp2/shared';
 import {
@@ -29,6 +33,7 @@ import {
 } from '../db/queries/applications.js';
 import { requestGuardianInvite } from '../auth/magic-link.js';
 import { applicantHistory, type CompletedCourse } from './applicant-type.js';
+import { keepableAnswers, recordWrittenEssays } from './essays.js';
 
 function nowSeconds(): number {
   return Math.floor(Date.now() / 1000);
@@ -282,6 +287,7 @@ export function loadApplicationView(userId: string): ApplicantApplication & {
   responses: Record<string, unknown>;
   canStartApplication: boolean;
   applicationTerm: TermKey;
+  previousAnswers: Record<string, PreviousAnswer>;
 } {
   const app = resolveApplicantApplication(userId);
   const rows = db
@@ -323,6 +329,31 @@ export function loadApplicationView(userId: string): ApplicantApplication & {
     // are looking at an earlier term's application and the round is open.
     canStartApplication: APPLICATIONS_OPEN && app.term !== APPLICATION_TERM_KEY,
     applicationTerm: APPLICATION_TERM_KEY,
+    // Earlier essays this applicant may keep. Only offered while editing.
+    previousAnswers: app.status === 'draft' ? keepableAnswers(rowFor(app.id)) : {},
+  };
+}
+
+function rowFor(applicationId: string): ApplicationRow {
+  return db.select().from(application).where(eq(application.id, applicationId)).get()!;
+}
+
+/** Everything missingRequired() needs to judge this application. */
+export function formContextFor(applicationId: string): FormContext {
+  const row = rowFor(applicationId);
+  const fileKinds = new Set(
+    db
+      .select({ kind: applicationFile.kind })
+      .from(applicationFile)
+      .where(eq(applicationFile.applicationId, applicationId))
+      .all()
+      .map((f) => f.kind),
+  );
+  return {
+    applicantType: row.applicantType,
+    completedCourses: parseCompleted(row.previousCoursesCompleted).map((c) => c.courseKey),
+    previousAnswers: keepableAnswers(row),
+    fileKinds,
   };
 }
 
@@ -338,6 +369,19 @@ export async function upsertResponses(
   }
   assertAcceptingDraft(app);
   const now = nowSeconds();
+
+  if (ESSAY_CHOICES_KEY in incoming) {
+    // Keep/new choices are the server's record, written by keepEssay() and
+    // by saving an essay; a client cannot claim one.
+    throw new InvalidResponse(ESSAY_CHOICES_KEY, 'reserved');
+  }
+  if ('course_preferences' in incoming) {
+    const completed = app.previousCoursesCompleted.map((c) => c.courseKey);
+    const ranked = Array.isArray(incoming.course_preferences) ? incoming.course_preferences : [];
+    if (ranked.some((k) => typeof k === 'string' && completed.includes(k))) {
+      throw new InvalidResponse('course_preferences', 'course_completed');
+    }
+  }
 
   const guardianAction = decideGuardianAction(userId, app.id, incoming);
   if (guardianAction.kind === 'reject') {
@@ -379,6 +423,7 @@ export async function upsertResponses(
     if ('availability' in incoming) {
       syncAvailability(app.id, incoming.availability);
     }
+    recordWrittenEssays(app.id, Object.keys(incoming), now);
     if ('course_preferences' in incoming) {
       syncCoursePreferences(app.id, incoming.course_preferences);
     }
@@ -675,6 +720,21 @@ export class ApplicationsClosed extends Error {
   }
 }
 
+export class ApplicationIncomplete extends Error {
+  constructor(public missing: string[]) {
+    super(`application incomplete: ${missing.join(', ')}`);
+  }
+}
+
+export class InvalidResponse extends Error {
+  constructor(
+    public key: string,
+    public reason: 'reserved' | 'course_completed',
+  ) {
+    super(`invalid response ${key}: ${reason}`);
+  }
+}
+
 export class ApplicationLocked extends Error {
   constructor(public status: ApplicationStatus) {
     super(`application is ${status}, cannot modify`);
@@ -692,6 +752,11 @@ export function submitApplication(userId: string): {
   }
   assertAcceptingDraft(app);
   const now = nowSeconds();
+
+  // The same rule the form's Submit button follows (shared/form.ts), checked
+  // again here so a stale tab or a hand-made request cannot skip a question.
+  const missing = missingRequired(loadApplicationView(userId).responses, formContextFor(app.id));
+  if (missing.length > 0) throw new ApplicationIncomplete(missing.map((q) => q.key));
 
   // If the guardian raced ahead of the applicant and already finished their
   // part, flip straight to `submitted`; otherwise park in `awaiting_guardian`

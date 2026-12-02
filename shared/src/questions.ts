@@ -1,4 +1,5 @@
 import { COURSES } from './offers.js';
+import type { ApplicantType } from './application.js';
 
 /*
  * Declarative source of truth for the RP2 application form.
@@ -53,6 +54,20 @@ type Base = {
   prompt: string;
   required: boolean;
   help?: string;
+  /**
+   * Which applicant paths see this question. Omitted means every path.
+   * Rows predating classification (Fall 2026) have no type and see only the
+   * questions with no `paths`.
+   */
+  paths?: readonly ApplicantType[];
+  /**
+   * An essay a returning applicant may keep from an earlier application
+   * instead of rewriting. `promptVersion` MUST be bumped whenever `prompt`
+   * changes: "keep" is only offered for an answer given to the same version,
+   * and questions.test.ts pins each prompt's text to its version so an edit
+   * without a bump fails. Fall 2026 answers are version 1.
+   */
+  reusable?: { promptVersion: number };
 };
 
 export type Question =
@@ -67,7 +82,9 @@ export type Question =
   | (Base & { type: 'ranked'; options: readonly Option[] })
   | (Base & { type: 'availability_grid' })
   | (Base & { type: 'file_upload'; kind: 'transcript' | 'aid_doc'; accept: readonly string[] })
-  | (Base & { type: 'signature' });
+  | (Base & { type: 'signature' })
+  /** A checkbox that must be ticked: "I've checked the details above." */
+  | (Base & { type: 'confirm' });
 
 export type QuestionType = Question['type'];
 
@@ -183,6 +200,15 @@ export const QUESTIONS: readonly Question[] = [
     help: 'Start typing to search — any IANA time zone works. We use this to schedule your live sessions.',
   },
   {
+    key: 'confirm_details',
+    section: 'student_info',
+    type: 'confirm',
+    prompt: 'I have checked my details above and they are up to date.',
+    help: 'We filled these in from your last application. Edit anything that has changed — your grade, school, location or time zone — then tick this box.',
+    required: true,
+    paths: ['returning_applicant', 'returning_student'],
+  },
+  {
     key: 'prior_ross_applied',
     section: 'student_info',
     type: 'single_select',
@@ -205,6 +231,7 @@ export const QUESTIONS: readonly Question[] = [
     prompt:
       'As a potential member of our community, we are interested in you holistically. Please tell us a bit about yourself outside of mathematics.',
     required: true,
+    reusable: { promptVersion: 1 },
   },
   {
     key: 'transcript',
@@ -255,14 +282,23 @@ export const QUESTIONS: readonly Question[] = [
     required: true,
     options: RELATIONSHIP,
   },
+  {
+    key: 'confirm_guardian',
+    section: 'guardian',
+    type: 'confirm',
+    prompt: 'I have checked my parent or guardian’s details above and they are up to date.',
+    help: 'We filled these in from your last application. You can name a different parent or guardian for this term; they will sign for this application only.',
+    required: true,
+    paths: ['returning_applicant', 'returning_student'],
+  },
 
   // §3 Mathematical background and course preferences
   {
     key: 'course_preferences',
     section: 'math_background',
     type: 'ranked',
-    prompt: 'Please rank your course preferences',
-    help: 'Drag to reorder. Only rank the courses you are interested in — you can skip any that do not appeal to you.',
+    prompt: 'Rank the courses you’d like to take',
+    help: 'Rank every course you’d be happy to take, starting with your top choice. Ranking more than one gives us more ways to place you.',
     required: true,
     options: COURSE_OPTIONS,
   },
@@ -291,6 +327,47 @@ export const QUESTIONS: readonly Question[] = [
   },
 
   // §4 Mathematical reflections
+  //
+  // Returning students answer these three first, then the standard essays
+  // below (each of which they may keep from their earlier application).
+  {
+    key: 'reflection_1',
+    section: 'reflections',
+    type: 'long_text',
+    prompt:
+      'Describe one idea, problem or moment from your time at RP2 that stuck with you, and why.',
+    required: true,
+    paths: ['returning_student'],
+  },
+  {
+    key: 'reflection_2',
+    section: 'reflections',
+    type: 'long_text',
+    prompt: 'What do you want to get out of your next term at RP2?',
+    required: true,
+    paths: ['returning_student'],
+  },
+  {
+    // Program feedback, not an admissions answer: stored under its own key
+    // and hidden on the review screen by default.
+    key: 'program_feedback',
+    section: 'reflections',
+    type: 'long_text',
+    prompt:
+      'Is there anything about your RP2 experience you’d like us to know, such as what worked well or what could be better?',
+    help: 'This answer is not used in admission decisions.',
+    required: false,
+    paths: ['returning_student'],
+  },
+  {
+    key: 'whats_changed',
+    section: 'reflections',
+    type: 'long_text',
+    prompt: 'What has changed since you last applied?',
+    help: 'New courses, competitions, projects, things you’ve been reading — anything you’d like reviewers to know about.',
+    required: false,
+    paths: ['returning_applicant'],
+  },
   {
     key: 'math_stuck_story',
     section: 'reflections',
@@ -298,6 +375,7 @@ export const QUESTIONS: readonly Question[] = [
     prompt:
       'Describe a time when you were stuck on a math problem. What did you try? What was stopping you? If you eventually solved it, what changed?',
     required: true,
+    reusable: { promptVersion: 1 },
   },
   {
     key: 'idea_shift',
@@ -306,6 +384,7 @@ export const QUESTIONS: readonly Question[] = [
     prompt:
       'Describe a mathematical idea that initially made you confused or uncomfortable, but which you now feel you understand. What allowed the change? What helped you see the idea differently?',
     required: true,
+    reusable: { promptVersion: 1 },
   },
   {
     key: 'when_lost',
@@ -313,6 +392,7 @@ export const QUESTIONS: readonly Question[] = [
     type: 'long_text',
     prompt: 'What do you do when you do not understand a mathematical idea right away?',
     required: true,
+    reusable: { promptVersion: 1 },
   },
   {
     key: 'collaboration',
@@ -321,6 +401,7 @@ export const QUESTIONS: readonly Question[] = [
     prompt:
       'Tell us about an experience, positive or negative, in which you did math with other people. What makes someone a good mathematical collaborator? What would help you participate actively in an online mathematical discussion? How do you make others feel welcome and encouraged?',
     required: true,
+    reusable: { promptVersion: 1 },
   },
   {
     key: 'participation_style',
@@ -336,6 +417,7 @@ export const QUESTIONS: readonly Question[] = [
     type: 'long_text',
     prompt: 'Please briefly explain your answer, if you would like',
     required: false,
+    reusable: { promptVersion: 1 },
   },
 
   // §5 Financial aid
@@ -385,14 +467,25 @@ export const RENDERABLE_TYPES: readonly QuestionType[] = [
   'availability_grid',
   'file_upload',
   'signature',
+  'confirm',
 ];
 
 export function isRenderable(q: Question): boolean {
   return RENDERABLE_TYPES.includes(q.type);
 }
 
-export function questionsInSection(section: SectionKey): readonly Question[] {
-  return QUESTIONS.filter((q) => q.section === section);
+export function questionsInSection(
+  section: SectionKey,
+  applicantType: ApplicantType | null = null,
+): readonly Question[] {
+  return questionsFor(applicantType).filter((q) => q.section === section);
+}
+
+/** The questions an applicant on this path sees, in form order. */
+export function questionsFor(applicantType: ApplicantType | null): readonly Question[] {
+  return QUESTIONS.filter(
+    (q) => !q.paths || (applicantType !== null && q.paths.includes(applicantType)),
+  );
 }
 
 export function questionByKey(key: string): Question | undefined {

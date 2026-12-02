@@ -9,7 +9,7 @@ function TermsPage() {
         Terms of use.
       </h1>
       <p className="text-muted italic mb-10">
-        Effective August&nbsp;1, 2026.
+        Effective December&nbsp;2, 2026.
       </p>
 
       <div className="prose-mm">
@@ -79,8 +79,7 @@ function TermsPage() {
         <H2>Tuition and refunds</H2>
 
         <p>
-          Tuition for the ten-week pilot term is stated on the program
-          page. Payment is due by the deadline stated in your offer
+          Tuition for the term is stated on the program page. Payment is due by the deadline stated in your offer
           letter.
         </p>
         <p>
@@ -164,6 +163,17 @@ function TermsPage() {
           Enrolled students agree to those services&rsquo; own terms
           when they use them. We&rsquo;ll walk enrolled families
           through the setup before term begins.
+        </p>
+        <p>
+          While a student is enrolled, we keep a record of their
+          participation in program spaces: which Zoom sessions they
+          joined and for how long, and on Discord, how many messages
+          they post in each program channel each day and how long they
+          spend in voice channels. We never receive the contents of
+          Discord messages. Program staff use these records to notice
+          when a student has gone quiet and to reach out. The{' '}
+          <Link to="/privacy">privacy policy</Link> describes exactly
+          what we record, who can see it, and how long we keep it.
         </p>
 
         <H2>Disclaimers</H2>

@@ -251,11 +251,18 @@ comes after offers, and section rows are already term-keyed).
   dates sentence; fall's documents hash exactly as before (pinned by test),
   so no fall signature goes stale.
 
-Flagged, not changed (policy/legal text):
-- The Code of Conduct commits students to "attend their section's weekly
-  problem session and office hours". Should the oral quizzes be added for
-  winter? That would be a new Code of Conduct version.
-- Terms of Use still say "the ten-week pilot term".
+Policy text (decided Dec 2):
+- Code of Conduct: no change for the oral quizzes.
+- Terms of Use: "the ten-week pilot term" is now "the term", and the Terms
+  now say we record enrolled students' participation in program spaces
+  (Zoom sessions joined; Discord message counts per channel per day and
+  voice time, never message contents), linking to the privacy policy's
+  "Attendance and participation" section, which already described it.
+  Effective date now Dec 2, 2026.
+- Note: that participation tracking is described but NOT built yet (no
+  Zoom attendance rows, no Discord activity tables). When it is built it
+  must match the description: counts only, and a Discord bot without the
+  message-content permission.
 
 ## Step 4 status: done (marketing consent capture)
 

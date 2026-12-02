@@ -222,9 +222,8 @@ comes after offers, and section rows are already term-keyed).
    returning paths are the reflections and the locked completed courses.
 
 ### Still open
-- Locking at submit vs. fixing a mistyped guardian email while
-  `awaiting_guardian` (recommendation: allow only the guardian email).
 
+Nothing at the moment.
 
 ## Step 1 status: done (per-term applications)
 
@@ -302,10 +301,16 @@ Done (server + UI, checked in a browser as a returning student):
   application still references it — before, deleting a reused copy would
   have destroyed the fall original. (Banner not yet checked in a browser.)
 
-Remaining in step 3:
-- Locking at submit (open question: guardian-email exception).
-- DOB isn't shown for confirmation (it lives on the account, collected at
-  first sign-in, and there's no edit path).
+- Locked at submit (decided Dec 2): once the student submits, every answer
+  is locked except who the guardian is (email, with name and relationship
+  travelling with it), until that guardian starts on the application.
+- Date of birth (decided Dec 2): shown read-only in the details
+  confirmation, "If this is wrong, write to us at ross@rossprogram.org".
+- Fixed a July bug: the guardian invite passed the guardian's own name
+  where the template expects the student's, so invites read "Anne Byron is
+  applying" or, usually, "A student is applying".
+
+Step 3 is complete.
 
 ## Per-application guardians: done
 

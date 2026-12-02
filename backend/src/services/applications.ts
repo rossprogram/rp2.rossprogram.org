@@ -288,6 +288,8 @@ export function loadApplicationView(userId: string): ApplicantApplication & {
   canStartApplication: boolean;
   applicationTerm: TermKey;
   previousAnswers: Record<string, PreviousAnswer>;
+  /** 'YYYY-MM-DD', collected at first sign-in. Shown read-only for confirmation. */
+  dob: string | null;
 } {
   const app = resolveApplicantApplication(userId);
   const rows = db
@@ -331,6 +333,7 @@ export function loadApplicationView(userId: string): ApplicantApplication & {
     applicationTerm: APPLICATION_TERM_KEY,
     // Earlier essays this applicant may keep. Only offered while editing.
     previousAnswers: app.status === 'draft' ? keepableAnswers(rowFor(app.id)) : {},
+    dob: db.select({ dob: user.dob }).from(user).where(eq(user.id, userId)).get()?.dob ?? null,
   };
 }
 
@@ -357,14 +360,28 @@ export function formContextFor(applicationId: string): FormContext {
   };
 }
 
+/**
+ * Editable after submit, until the guardian completes their part. The name
+ * and relationship travel with the email: a corrected address under the old
+ * guardian's name would leave a record that matches nobody, and the
+ * agreements' wrong-signer check compares signatures against that name.
+ */
+export const GUARDIAN_IDENTITY_KEYS = ['guardian_email', 'guardian_name', 'guardian_relationship'] as const;
+
 export async function upsertResponses(
   userId: string,
   incoming: Record<string, unknown>,
 ): Promise<{ updatedAt: number }> {
   const app = resolveApplicantApplication(userId);
-  // Applicant can still edit while awaiting the guardian; once the whole
-  // thing is `submitted` or beyond, it's locked.
-  if (app.status !== 'draft' && app.status !== 'awaiting_guardian') {
+  // Submitting locks the application. The one exception, while it waits on
+  // the guardian: who that guardian is. A mistyped address is otherwise a
+  // dead end, since the invite goes nowhere and nobody can sign.
+  if (app.status === 'awaiting_guardian') {
+    const other = Object.keys(incoming).filter(
+      (k) => !(GUARDIAN_IDENTITY_KEYS as readonly string[]).includes(k),
+    );
+    if (other.length > 0) throw new ApplicationLocked(app.status);
+  } else if (app.status !== 'draft') {
     throw new ApplicationLocked(app.status);
   }
   assertAcceptingDraft(app);
@@ -588,9 +605,11 @@ async function maybeSendGuardianInvite(
     return;
   }
 
+  // The template says "<student> is applying". This used to pass the
+  // guardian's own name (or nothing, when the email was saved on its own).
   const { guardianUserId } = await requestGuardianInvite(
     action.guardianEmail,
-    action.guardianName,
+    readStudentName(applicationId),
   );
 
   const existing = db

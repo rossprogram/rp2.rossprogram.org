@@ -85,6 +85,8 @@ export type ApplicationView = {
   applicationTerm: TermKey;
   /** Earlier essays this applicant may keep, by question key. */
   previousAnswers: Record<string, PreviousAnswer>;
+  /** 'YYYY-MM-DD' from first sign-in; not editable on the form. */
+  dob: string | null;
   submittedAt: number | null;
   updatedAt: number;
   responses: Record<string, unknown>;

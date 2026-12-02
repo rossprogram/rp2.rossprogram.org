@@ -628,3 +628,112 @@ describe('reusing financial-aid documents', () => {
     expect(deletedObjects).toEqual(['uploads/tax-2025.pdf']);
   });
 });
+
+describe('after the student submits', () => {
+  async function submitted() {
+    const s = seed('enrolled');
+    const winter = await startApplication(s.studentId);
+    db.update(schema.application)
+      .set({ status: 'awaiting_guardian', submittedAt: now() })
+      .where(eq(schema.application.id, winter.id))
+      .run();
+    sentEmails.length = 0;
+    return { ...s, winterId: winter.id };
+  }
+
+  it('locks every answer', async () => {
+    const s = await submitted();
+    for (const responses of [{ student_school: 'Elsewhere' }, { student_school: 'X', guardian_email: 'other@example.com' }]) {
+      const res = await call(s.studentId, 'PATCH', '/api/application/me/responses', { responses });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ error: 'application_locked' });
+    }
+  });
+
+  it("still lets the student correct who their guardian is, until the guardian starts", async () => {
+    const s = await submitted();
+    const res = await call(s.studentId, 'PATCH', '/api/application/me/responses', {
+      responses: { guardian_email: 'other@example.com', guardian_name: 'Other Parent' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(sentEmails.map((e) => e.to)).toEqual(['other@example.com']);
+  });
+});
+
+describe('the guardian invite', () => {
+  it("names the student, not the guardian", async () => {
+    const s = seed('rejected');
+    await startApplication(s.studentId);
+    sentEmails.length = 0;
+    await call(s.studentId, 'PATCH', '/api/application/me/responses', {
+      responses: { guardian_email: 'other@example.com', guardian_name: 'Other Parent' },
+    });
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0]!.subject).toContain('Ada Lovelace');
+    expect(sentEmails[0]!.subject).not.toContain('Other Parent');
+  });
+});
+
+describe('date of birth', () => {
+  it('comes with the view, for the student to check', async () => {
+    const s = seed('rejected');
+    await startApplication(s.studentId);
+    expect((await call(s.studentId, 'GET', '/api/application/me')).json().dob).toBe('2010-05-01');
+  });
+});
+
+/*
+ * Moved from agreements.test.ts, which reached an editable application by
+ * using one awaiting its guardian. Submitting now locks answers, so these
+ * save onto an open winter draft instead.
+ */
+describe('timezone normalisation on save', () => {
+  async function draft() {
+    const s = seed('rejected');
+    const winter = await startApplication(s.studentId);
+    return { ...s, winterId: winter.id };
+  }
+
+  function stored(appId: string, key: string): unknown {
+    const row = db
+      .select()
+      .from(schema.applicationResponse)
+      .all()
+      .find((r) => r.applicationId === appId && r.questionKey === key);
+    return row ? JSON.parse(row.value) : null;
+  }
+
+  const save = (userId: string, responses: Record<string, unknown>) =>
+    call(userId, 'PATCH', '/api/application/me/responses', { responses });
+
+  it('canonicalises a repairable answer', async () => {
+    const s = await draft();
+    for (const [typed, expected] of [
+      ['America/Vancouver ', 'America/Vancouver'],
+      ['America/Los Angeles', 'America/Los_Angeles'],
+      ['Asia/SingaporeSingapore', 'Asia/Singapore'],
+      ['Shanghai', 'Asia/Shanghai'],
+      ['america/new_york', 'America/New_York'],
+    ] as const) {
+      const res = await save(s.studentId, { student_timezone: typed });
+      expect(res.statusCode).toBe(200);
+      expect(stored(s.winterId, 'student_timezone')).toBe(expected);
+    }
+  });
+
+  /*
+   * The field promises applicants "we'll follow up if we can't find a match",
+   * so an answer we cannot repair is kept rather than refused.
+   */
+  it('keeps an unrepairable answer instead of rejecting it', async () => {
+    const s = await draft();
+    expect((await save(s.studentId, { student_timezone: 'Asia/Beijing' })).statusCode).toBe(200);
+    expect(stored(s.winterId, 'student_timezone')).toBe('Asia/Beijing');
+  });
+
+  it('leaves other answers alone', async () => {
+    const s = await draft();
+    await save(s.studentId, { student_school: '  Some School  ' });
+    expect(stored(s.winterId, 'student_school')).toBe('  Some School  ');
+  });
+});

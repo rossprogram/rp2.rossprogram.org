@@ -69,10 +69,13 @@ function SectionPage() {
   const ctx = buildFormContext(q.data, files);
   const choices = readEssayChoices(responses);
   const offersKeep = questions.some((x) => ctx.previousAnswers[x.key]);
-  const locked =
-    q.data?.status !== undefined &&
-    q.data.status !== 'draft' &&
-    q.data.status !== 'awaiting_guardian';
+  // Submitting locks everything except who the guardian is, which stays
+  // editable while the application waits on them (see GUARDIAN_IDENTITY_KEYS
+  // on the server).
+  const status = q.data?.status;
+  const awaitingGuardian = status === 'awaiting_guardian';
+  const locked = status !== undefined && status !== 'draft' && !awaitingGuardian;
+  const guardianIdentity = ['guardian_email', 'guardian_name', 'guardian_relationship'];
   // Once the guardian named on THIS application has started on it (signed,
   // uploaded aid documents, or finished their part), the applicant can no
   // longer name someone else. Accepting an earlier term's invite does not
@@ -121,7 +124,12 @@ function SectionPage() {
                 <Field
                   question={question}
                   value={responses[question.key]}
-                  disabled={!!locked || save.isPending || perFieldLocked}
+                  disabled={
+                    locked ||
+                    (awaitingGuardian && !guardianIdentity.includes(question.key)) ||
+                    save.isPending ||
+                    perFieldLocked
+                  }
                   onSave={(value) => save.mutate({ [question.key]: value })}
                   extras={{
                     completedCourses: ctx.completedCourses,
@@ -130,6 +138,7 @@ function SectionPage() {
                         ? (responses['student_timezone'] as string)
                         : undefined,
                     term: q.data?.applicationTerm,
+                    dob: q.data?.dob,
                     essay: ctx.previousAnswers[question.key]
                       ? {
                           previous: ctx.previousAnswers[question.key]!,

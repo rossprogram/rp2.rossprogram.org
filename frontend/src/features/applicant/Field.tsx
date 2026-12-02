@@ -14,6 +14,8 @@ export type FieldExtras = {
   timezone?: string | undefined;
   /** The term being applied to, for the availability copy. */
   term?: TermKey | undefined;
+  /** Date of birth on file ('YYYY-MM-DD'), shown with the details confirmation. */
+  dob?: string | null | undefined;
   /** A keepable earlier answer to this essay, and what was chosen so far. */
   essay?:
     | {
@@ -93,7 +95,15 @@ export function Field({ question, value, disabled, onSave, extras }: Props) {
         />
       );
     case 'confirm':
-      return <ConfirmBox question={question} value={value} disabled={disabled} onSave={onSave} />;
+      return (
+        <ConfirmBox
+          question={question}
+          value={value}
+          disabled={disabled}
+          onSave={onSave}
+          dob={question.key === 'confirm_details' ? extras?.dob : undefined}
+        />
+      );
     case 'file_upload':
       return <FileUploadField question={question} disabled={disabled} />;
     case 'signature':
@@ -438,9 +448,27 @@ function EssayChoiceField({
   );
 }
 
-function ConfirmBox({ question, value, disabled, onSave }: Props) {
+function ConfirmBox({
+  question,
+  value,
+  disabled,
+  onSave,
+  dob,
+}: Props & { dob?: string | null | undefined }) {
   return (
     <div className="mb-8 border border-rule bg-accent-soft/40 px-4 py-3">
+      {dob && (
+        // Collected once, at first sign-in, and checked against the 13+ age
+        // gate there; so it is shown here rather than edited.
+        <p className="text-ink text-sm mb-3 ml-7">
+          Date of birth on file: <b>{longDate(dob)}</b>. If this is wrong, write to
+          us at{' '}
+          <a href="mailto:ross@rossprogram.org" className="font-mono">
+            ross@rossprogram.org
+          </a>
+          .
+        </p>
+      )}
       <label className="flex items-baseline gap-3 cursor-pointer">
         <input
           type="checkbox"
@@ -547,6 +575,13 @@ function humanType(t: Question['type']): string {
     default:
       return t;
   }
+}
+
+/** 'YYYY-MM-DD' as "May 1, 2010". A calendar date, so read as UTC. */
+function longDate(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
 }
 
 function stringify(v: unknown): string {

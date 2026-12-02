@@ -99,15 +99,17 @@ describe.runIf(!APPLICATIONS_OPEN)('applications closed', () => {
     expect(res.json().error).toBe('applications_closed');
   });
 
-  it('still lets an application awaiting its guardian be edited', async () => {
+  it('locks an application awaiting its guardian, except who the guardian is', async () => {
     const s = seed('awaiting_guardian');
-    const res = await app.inject({
-      method: 'PATCH',
-      url: '/api/application/me/responses',
-      headers: { cookie: cookie(s.userId) },
-      payload: { responses: { student_school: 'Some School' } },
-    });
-    expect(res.statusCode).toBe(200);
+    const patch = (responses: Record<string, unknown>) =>
+      app.inject({
+        method: 'PATCH',
+        url: '/api/application/me/responses',
+        headers: { cookie: cookie(s.userId) },
+        payload: { responses },
+      });
+    expect((await patch({ student_school: 'Some School' })).statusCode).toBe(409);
+    expect((await patch({ guardian_name: 'A. Parent' })).statusCode).toBe(200);
   });
 
   it('refuses a parent inviting a new student', async () => {

@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchApplication, patchResponses, submitApplication } from '../../api/client';
+import {
+  fetchApplication,
+  patchResponses,
+  startApplication,
+  submitApplication,
+} from '../../api/client';
 import type { ApplicationView } from '../../api/client';
 
 const KEY = ['application'] as const;
@@ -34,6 +39,18 @@ export function useSubmitApplication() {
       qc.setQueryData<ApplicationView>(KEY, (prev) =>
         prev ? { ...prev, status: result.status, submittedAt: result.submittedAt } : prev,
       );
+    },
+  });
+}
+
+/** Start the open term's application; the view it returns replaces the cache. */
+export function useStartApplication() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: startApplication,
+    onSuccess: (view) => {
+      qc.setQueryData<ApplicationView>(KEY, view);
+      void qc.invalidateQueries({ queryKey: ['files'] });
     },
   });
 }

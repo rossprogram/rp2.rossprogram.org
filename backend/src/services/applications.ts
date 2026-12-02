@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import {
   application,
@@ -15,6 +15,7 @@ import {
   APPLICATION_TERM_KEY,
   APPLICATIONS_OPEN,
   normalizeTimeZone,
+  type ApplicantType,
   type ApplicationStatus,
   type TermKey,
 } from '@rp2/shared';
@@ -24,6 +25,7 @@ import {
   type ApplicationRow,
 } from '../db/queries/applications.js';
 import { requestGuardianInvite } from '../auth/magic-link.js';
+import { applicantHistory, type CompletedCourse } from './applicant-type.js';
 
 function nowSeconds(): number {
   return Math.floor(Date.now() / 1000);
@@ -70,6 +72,10 @@ export type ApplicantApplication = {
   id: string;
   status: ApplicationStatus;
   term: string;
+  /** Null on rows predating classification (all of Fall 2026). */
+  applicantType: ApplicantType | null;
+  /** Courses from earlier terms, shown read-only and locked in the ranking. */
+  previousCoursesCompleted: CompletedCourse[];
   submittedAt: number | null;
   updatedAt: number;
 };
@@ -79,28 +85,155 @@ function toApplicantApplication(row: ApplicationRow): ApplicantApplication {
     id: row.id,
     status: row.status,
     term: row.term,
+    applicantType: row.applicantType,
+    previousCoursesCompleted: parseCompleted(row.previousCoursesCompleted),
     submittedAt: row.submittedAt,
     updatedAt: row.updatedAt,
   };
 }
 
+function parseCompleted(raw: string | null): CompletedCourse[] {
+  if (!raw) return [];
+  try {
+    const v: unknown = JSON.parse(raw);
+    return Array.isArray(v) ? (v as CompletedCourse[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/*
+ * Answers carried into a returning applicant's new application, to be
+ * confirmed or edited. Deliberately short: course choices, availability,
+ * essays, financial aid, the transcript and signatures always start blank.
+ * Essays are offered for reuse question by question instead (step 3), which
+ * is a choice the applicant makes, not a prefill.
+ */
+export const PREFILL_KEYS = [
+  'student_legal_name',
+  'student_preferred_name',
+  'student_email',
+  'student_grade_level', // same school year: fall and winter share it
+  'student_school',
+  'student_location',
+  'student_timezone',
+  'prior_ross_applied',
+  'prior_ross_attended',
+  'guardian_name',
+  'guardian_email',
+  'guardian_relationship',
+  'past_math_experiences', // the spec's "activities, competitions, coursework"
+] as const;
+
 /**
  * The user's application for `term`, created as an empty draft if they have
  * none. Idempotent under concurrent tabs: the unique (applicant, term) index
  * makes a second insert a no-op, and both callers then read the same row.
+ *
+ * A new row is classified (applicant-type.ts) and, for returning applicants,
+ * prefilled from their most recent submitted application — all in one
+ * transaction, so no one ever sees a half-made row.
  */
-export function getOrCreateApplicationForTerm(userId: string, term: TermKey): ApplicantApplication {
+export function getOrCreateApplicationForTerm(
+  userId: string,
+  term: TermKey,
+): ApplicantApplication & { created: boolean } {
   const existing = applicationForTerm(userId, term);
-  if (existing) return toApplicantApplication(existing);
-  db.insert(application)
-    .values({ id: nanoid(), applicantUserId: userId, status: 'draft', term })
-    .onConflictDoNothing()
+  if (existing) return { ...toApplicantApplication(existing), created: false };
+
+  const history = applicantHistory(userId, term);
+  const id = nanoid();
+  const now = nowSeconds();
+  let created = false;
+
+  db.transaction(() => {
+    const inserted = db
+      .insert(application)
+      .values({
+        id,
+        applicantUserId: userId,
+        status: 'draft',
+        term,
+        applicantType: history.applicantType,
+        previousApplicationIds: JSON.stringify(history.previousApplicationIds),
+        previousCoursesCompleted: JSON.stringify(history.previousCoursesCompleted),
+      })
+      .onConflictDoNothing()
+      .run();
+    created = inserted.changes > 0;
+    db.insert(applicantProfile).values({ userId }).onConflictDoNothing().run();
+
+    const source = history.previousApplicationIds.at(-1);
+    if (created && source) {
+      const rows = db
+        .select({ questionKey: applicationResponse.questionKey, value: applicationResponse.value })
+        .from(applicationResponse)
+        .where(
+          and(
+            eq(applicationResponse.applicationId, source),
+            inArray(applicationResponse.questionKey, [...PREFILL_KEYS]),
+          ),
+        )
+        .all();
+      if (rows.length > 0) {
+        db.insert(applicationResponse)
+          .values(rows.map((r) => ({ applicationId: id, questionKey: r.questionKey, value: r.value, updatedAt: now })))
+          .run();
+      }
+    }
+  });
+
+  return { ...toApplicantApplication(applicationForTerm(userId, term)!), created };
+}
+
+/**
+ * The student choosing to start an application for APPLICATION_TERM_KEY —
+ * how anyone with an earlier application gets one, since viewing never makes
+ * one (see resolveApplicantApplication).
+ *
+ * If a guardian is already linked from an earlier term, they are emailed now.
+ * Otherwise they would never hear about it: their link is already accepted,
+ * so saving the same guardian email again is a no-op that sends nothing, and
+ * guardian sign-off is required again every term.
+ */
+export async function startApplication(userId: string): Promise<ApplicantApplication> {
+  if (!APPLICATIONS_OPEN) throw new ApplicationsClosed();
+  const app = getOrCreateApplicationForTerm(userId, APPLICATION_TERM_KEY);
+  if (app.created) await notifyExistingGuardian(userId, app.id);
+  const { created: _created, ...rest } = app;
+  return rest;
+}
+
+async function notifyExistingGuardian(applicantUserId: string, applicationId: string): Promise<void> {
+  const link = db
+    .select({ guardianEmail: user.email })
+    .from(guardianLink)
+    .innerJoin(user, eq(user.id, guardianLink.guardianUserId))
+    .where(eq(guardianLink.applicantUserId, applicantUserId))
+    .get();
+  if (!link) return;
+  const nameRow = db
+    .select({ value: applicationResponse.value })
+    .from(applicationResponse)
+    .where(
+      and(
+        eq(applicationResponse.applicationId, applicationId),
+        eq(applicationResponse.questionKey, 'student_legal_name'),
+      ),
+    )
+    .get();
+  let name = '';
+  try {
+    const v: unknown = nameRow ? JSON.parse(nameRow.value) : null;
+    if (typeof v === 'string') name = v;
+  } catch {
+    // Unparseable name: the template falls back to "A student".
+  }
+  await requestGuardianInvite(link.guardianEmail, name);
+  db.update(guardianLink)
+    .set({ invitedAt: nowSeconds() })
+    .where(eq(guardianLink.applicantUserId, applicantUserId))
     .run();
-  db.insert(applicantProfile)
-    .values({ userId })
-    .onConflictDoNothing()
-    .run();
-  return toApplicantApplication(applicationForTerm(userId, term)!);
 }
 
 /**
@@ -124,11 +257,14 @@ export function resolveApplicantApplication(userId: string): ApplicantApplicatio
   if (current) return toApplicantApplication(current);
   const latest = latestApplication(userId);
   if (latest) return toApplicantApplication(latest);
-  return getOrCreateApplicationForTerm(userId, APPLICATION_TERM_KEY);
+  const { created: _created, ...fresh } = getOrCreateApplicationForTerm(userId, APPLICATION_TERM_KEY);
+  return fresh;
 }
 
 export function loadApplicationView(userId: string): ApplicantApplication & {
   responses: Record<string, unknown>;
+  canStartApplication: boolean;
+  applicationTerm: TermKey;
 } {
   const app = resolveApplicantApplication(userId);
   const rows = db
@@ -176,7 +312,14 @@ export function loadApplicationView(userId: string): ApplicantApplication & {
     }
   }
 
-  return { ...app, responses };
+  return {
+    ...app,
+    responses,
+    // Whether this person can begin an application for the open term: they
+    // are looking at an earlier term's application and the round is open.
+    canStartApplication: APPLICATIONS_OPEN && app.term !== APPLICATION_TERM_KEY,
+    applicationTerm: APPLICATION_TERM_KEY,
+  };
 }
 
 export async function upsertResponses(

@@ -213,13 +213,19 @@ comes after offers, and section rows are already term-keyed).
 7. **Fall students applying for winter:** critical. Done first (step 1).
 8. **Tuition:** per term. $1,500 for fall-2026, $2,250 from winter-2027 on.
 
+9. **Returning students get the full form**, with the same per-essay
+   "Keep my previous answer / Write a new answer" choice as returning
+   applicants, *plus* the three reflection prompts (R1, R2 required; R3
+   optional program feedback). So the only differences between the two
+   returning paths are the reflections and the locked completed courses.
+
 ### Still open
-- "They should have a chance to answer all the questions again": read as
-  *returning students see the full question set* (with the reflections
-  added), but whether the standard essays are required or optional for
-  them, and whether returning students also get keep/rewrite, is unconfirmed.
 - Locking at submit vs. fixing a mistyped guardian email while
   `awaiting_guardian` (recommendation: allow only the guardian email).
+- Returning families and a different guardian: today a new guardian email
+  is refused once the first guardian accepted (`accepted_locked`). The spec
+  says guardian details are "confirm or edit". Allow re-pointing the link
+  for a new-term application?
 - `first_choice_reason` should not be keep-able, since course choices are
   redone (recommendation, unconfirmed).
 
@@ -246,6 +252,36 @@ comes after offers, and section rows are already term-keyed).
 - Admin list/detail and the CLI export carry `term` (export column appended
   last; `--term=` filter).
 - `backend/test/two-terms.test.ts`: 20 tests, mutation-checked.
+
+## Step 2 status: done (routing + prefill)
+
+- Migration `0013_applicant_type`: `applicant_type`,
+  `previous_application_ids`, `previous_courses_completed` (course keys +
+  term) on `application`, set once when the row is created.
+- `services/applicant-type.ts`: pure `classifyApplicant()` (14 unit tests).
+  Enrolled in any earlier term → returning_student; submitted (past
+  awaiting_guardian) → returning_applicant; else new.
+- `POST /api/application/me/start` (idempotent) creates the winter
+  application. Returning applicants and students get their details,
+  guardian and `past_math_experiences` prefilled from their latest
+  submitted application; nothing else carries over. New applicants get
+  nothing prefilled.
+- Starting emails an already-linked guardian. Without this, a returning
+  family's guardian would never hear about the new sign-off: their link is
+  already accepted, so re-saving the same guardian email sends nothing.
+- `/status` shows a "Start your Winter 2027 application" card to anyone
+  looking at an earlier term's application while the round is open; an
+  earlier term's draft redirects there instead of opening the frozen form.
+- Removed "First-round decisions begin going out the week of August 28"
+  from the status page (spec: no decision dates anywhere).
+- Not yet visually checked in a browser (applications are closed, so the
+  card never renders); that's part of the end-of-Phase-1 walkthrough.
+
+### Not done yet from steps 2-3
+- The "confirm or edit" step for prefilled details (UI, step 3).
+- A returning family cannot change the guardian email: the existing lock
+  refuses a new email once the old guardian accepted. Needs a decision
+  (see Still open).
 
 ### Found along the way
 - **Switching `CURRENT_TERM_KEY` to winter is a manual, deliberate step**

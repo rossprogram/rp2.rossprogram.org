@@ -32,6 +32,8 @@ async function ensureAuthAndPreload({
   if (app.status !== 'draft' && app.status !== 'awaiting_guardian') {
     throw redirect({ to: '/status' });
   }
+  // An earlier term's unfinished draft is frozen; /status offers the new one.
+  if (app.canStartApplication && app.status === 'draft') throw redirect({ to: '/status' });
   return { me };
 }
 

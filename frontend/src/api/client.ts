@@ -1,4 +1,4 @@
-import type { TermKey } from '@rp2/shared';
+import type { ApplicantType, TermKey } from '@rp2/shared';
 
 export class ApiError extends Error {
   status: number;
@@ -75,6 +75,12 @@ export type ApplicationView = {
   status: ApplicationStatus;
   /** A TermKey; see shared/terms.ts. */
   term: string;
+  /** Null for Fall 2026 rows, which predate classification. */
+  applicantType: ApplicantType | null;
+  previousCoursesCompleted: { courseKey: string; term: string }[];
+  /** True when this is an earlier term's application and the round is open. */
+  canStartApplication: boolean;
+  applicationTerm: TermKey;
   submittedAt: number | null;
   updatedAt: number;
   responses: Record<string, unknown>;
@@ -83,6 +89,11 @@ export type ApplicationView = {
 
 export function fetchApplication(): Promise<ApplicationView> {
   return api.get<ApplicationView>('/api/application/me');
+}
+
+/** Begin (or reopen) the application for the open term. */
+export function startApplication(): Promise<ApplicationView> {
+  return api.post<ApplicationView>('/api/application/me/start');
 }
 
 export function patchResponses(

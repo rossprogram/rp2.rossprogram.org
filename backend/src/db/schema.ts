@@ -124,6 +124,19 @@ export const application = sqliteTable(
     // The default backfills every row that predates the column, all of which
     // were Fall 2026 applications.
     term: text('term').notNull().default('fall-2026'),
+    // Which form path this application follows. Decided by the system from
+    // the applicant's earlier applications when the row is created, never
+    // chosen by the applicant. Null for rows predating the column (all of
+    // Fall 2026, where every applicant was new).
+    applicantType: text('applicant_type', {
+      enum: ['new', 'returning_applicant', 'returning_student'],
+    }),
+    // JSON string[]: this applicant's earlier SUBMITTED applications, oldest
+    // first. Drives routing and essay reuse; not shown to reviewers.
+    previousApplicationIds: text('previous_application_ids'),
+    // JSON { courseKey, term }[]: courses taken in earlier terms (including
+    // one still in progress). Drives the "Already completed" lock.
+    previousCoursesCompleted: text('previous_courses_completed'),
     createdAt: integer('created_at').notNull().default(nowSql),
     updatedAt: integer('updated_at').notNull().default(nowSql),
     submittedAt: integer('submitted_at'),

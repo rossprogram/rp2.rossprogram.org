@@ -15,6 +15,16 @@ export const ApplicationStatus = z.enum([
 ]);
 export type ApplicationStatus = z.infer<typeof ApplicationStatus>;
 
+/*
+ * Which form an applicant sees, decided by the server from their history:
+ *   new                  never submitted an application (an unfinished one,
+ *                        including one left awaiting a guardian, doesn't count)
+ *   returning_applicant  submitted before but never enrolled
+ *   returning_student    enrolled in an earlier term, including one in progress
+ */
+export const ApplicantType = z.enum(['new', 'returning_applicant', 'returning_student']);
+export type ApplicantType = z.infer<typeof ApplicantType>;
+
 export const Role = z.enum([
   'applicant',
   'admin',

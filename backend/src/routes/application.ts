@@ -9,6 +9,7 @@ import {
   isDraftFrozen,
   loadApplicationView,
   resolveApplicantApplication,
+  startApplication,
   submitApplication,
   upsertResponses,
 } from '../services/applications.js';
@@ -38,6 +39,26 @@ export async function registerApplicationRoutes(app: FastifyInstance): Promise<v
     '/api/application/me',
     { preHandler: requireAuth() },
     async (req) => {
+      const view = loadApplicationView(req.currentUser!.id);
+      const guardian = getGuardianStatusForApplicant(req.currentUser!.id, view.id);
+      return { ...view, guardian };
+    },
+  );
+
+  // Begin an application for the open term. Idempotent: a second call (or a
+  // second tab) returns the application the first one made.
+  app.post(
+    '/api/application/me/start',
+    { preHandler: requireAuth(), config: { rateLimit: { max: 10, timeWindow: '1 hour' } } },
+    async (req, reply) => {
+      try {
+        await startApplication(req.currentUser!.id);
+      } catch (err) {
+        if (err instanceof ApplicationsClosed) {
+          return reply.code(409).send({ error: 'applications_closed' });
+        }
+        throw err;
+      }
       const view = loadApplicationView(req.currentUser!.id);
       const guardian = getGuardianStatusForApplicant(req.currentUser!.id, view.id);
       return { ...view, guardian };

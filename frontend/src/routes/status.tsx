@@ -5,6 +5,7 @@ import { fetchMe, fetchApplication } from '../api/client';
 import { useApplication } from '../features/applicant/useApplication';
 import { OfferPanel } from '../features/offer/OfferPanel';
 import { ApplicationsClosed } from '../features/applicant/ApplicationsClosed';
+import { StartApplicationCard } from '../features/applicant/StartApplicationCard';
 import { APPLICATIONS_OPEN } from '@rp2/shared';
 
 async function ensureAuth({
@@ -24,8 +25,15 @@ function StatusPage() {
   const q = useApplication();
   const app = q.data;
   const status = app?.status ?? 'draft';
+  // Looking at an earlier term's application while a new round is open.
+  const startCard = app?.canStartApplication ? (
+    <StartApplicationCard term={app.applicationTerm} />
+  ) : null;
 
   if (status === 'draft') {
+    // An unfinished draft from an earlier term cannot be finished; the new
+    // round's application is the way in.
+    if (startCard) return <Prose>{startCard}</Prose>;
     if (!APPLICATIONS_OPEN) return <ApplicationsClosed />;
     return (
       <Prose>
@@ -46,6 +54,7 @@ function StatusPage() {
     const guardianEmail = app?.guardian?.guardianEmail ?? null;
     return (
       <Prose>
+        {startCard}
         <p className="smallcaps text-accent mb-6">Application status</p>
         <h1 className="mb-4">Your part is in.</h1>
         <p className="text-lg text-ink/90 mb-6">
@@ -79,6 +88,7 @@ function StatusPage() {
 
   return (
     <Prose>
+      {startCard}
       <p className="smallcaps text-accent mb-6">Application status</p>
 
       {offerLed ? (
@@ -153,9 +163,7 @@ function StatusLine({
               on <em>{submitted}</em>
             </>
           ) : null}{' '}
-          and it is now with the review team. First-round decisions begin going
-          out the week of August 28. Applications received after the priority
-          deadline are reviewed on a rolling basis.
+          and it is now with the review team.
         </>
       );
     case 'accepted':

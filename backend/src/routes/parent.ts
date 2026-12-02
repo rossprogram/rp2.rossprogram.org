@@ -11,6 +11,7 @@ import {
   reusableAidDocs,
   reuseAidDocs,
 } from '../services/guardian.js';
+import { guardianMarketingView } from '../services/marketing.js';
 import {
   deleteFile,
   getFile,
@@ -107,6 +108,7 @@ export async function registerParentRoutes(app: FastifyInstance): Promise<void> 
         applicant: view,
         files,
         reusableAidDocs: reusableAidDocs(req.currentUser!.id, appId),
+        marketing: guardianMarketingView(req.currentUser!.id, appId),
       };
     },
   );

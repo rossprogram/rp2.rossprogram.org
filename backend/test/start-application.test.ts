@@ -127,6 +127,8 @@ beforeAll(async () => {
 
 beforeEach(() => {
   sentEmails.length = 0;
+  // First: consent events deliberately block deleting the user who gave them.
+  db.delete(schema.marketingConsentEvent).run();
   db.delete(schema.offer).run();
   db.delete(schema.applicationResponse).run();
   db.delete(schema.application).run();
@@ -735,5 +737,127 @@ describe('timezone normalisation on save', () => {
     const s = await draft();
     await save(s.studentId, { student_school: '  Some School  ' });
     expect(stored(s.winterId, 'student_school')).toBe('  Some School  ');
+  });
+});
+
+describe('marketing consent', () => {
+  const STUDENT = 'student-v1';
+  const GUARDIAN = 'guardian-v1';
+  const AUTHORIZE = 'guardian-authorizes-student-v1';
+
+  /** A returning applicant with a winter draft; `dob` decides the under-16 rule. */
+  async function family(dob: string) {
+    const s = seed('rejected');
+    db.update(schema.user).set({ dob }).where(eq(schema.user.id, s.studentId)).run();
+    const winter = await startApplication(s.studentId);
+    return { ...s, winterId: winter.id };
+  }
+
+  function events() {
+    return db.select().from(schema.marketingConsentEvent).all();
+  }
+
+  const studentState = async (s: { studentId: string }) =>
+    (await call(s.studentId, 'GET', '/api/application/me')).json().marketing;
+  const guardianView = async (s: { guardianId: string; winterId: string }) =>
+    (await call(s.guardianId, 'GET', `/api/parent/applicant/${s.winterId}`)).json().marketing;
+
+  it('starts unsubscribed: nothing is ever preticked', async () => {
+    const s = await family('2009-01-01');
+    expect(await studentState(s)).toBe('not_subscribed');
+    expect(await guardianView(s)).toEqual({ guardianSubscribed: false, student: 'not_subscribed' });
+  });
+
+  it("records a 16-year-old's opt-in with its wording, application, and who gave it", async () => {
+    const s = await family('2009-01-01');
+    const res = await call(s.studentId, 'POST', '/api/marketing/me/opt-in', { wordingVersion: STUDENT });
+    expect(res.json()).toEqual({ state: 'subscribed' });
+    expect(events()).toMatchObject([
+      {
+        subjectUserId: s.studentId,
+        subjectKind: 'student',
+        kind: 'opt_in',
+        wordingVersion: STUDENT,
+        givenByUserId: s.studentId,
+        applicationId: s.winterId,
+      },
+    ]);
+  });
+
+  it('refuses consent to wording the page did not show', async () => {
+    const s = await family('2009-01-01');
+    const res = await call(s.studentId, 'POST', '/api/marketing/me/opt-in', { wordingVersion: 'student-v0' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'stale_wording', expected: STUDENT });
+    expect(events()).toEqual([]);
+  });
+
+  it("holds an under-16's opt-in until their guardian authorizes it", async () => {
+    const s = await family('2012-01-01');
+    await call(s.studentId, 'POST', '/api/marketing/me/opt-in', { wordingVersion: STUDENT });
+    expect(await studentState(s)).toBe('awaiting_guardian');
+    expect((await guardianView(s)).student).toBe('awaiting_guardian');
+
+    const res = await call(s.guardianId, 'POST', `/api/parent/applicant/${s.winterId}/marketing/authorize-student`, {
+      wordingVersion: AUTHORIZE,
+    });
+    expect(res.json()).toEqual({ guardianSubscribed: false, student: 'subscribed' });
+    expect(events().at(-1)).toMatchObject({
+      subjectUserId: s.studentId,
+      kind: 'guardian_authorized',
+      givenByUserId: s.guardianId,
+    });
+    // Authorizing the child is not the guardian subscribing themselves.
+    expect(await studentState(s)).toBe('subscribed');
+  });
+
+  it('records nothing when a guardian "authorizes" a student who never opted in', async () => {
+    const s = await family('2012-01-01');
+    await call(s.guardianId, 'POST', `/api/parent/applicant/${s.winterId}/marketing/authorize-student`, {
+      wordingVersion: AUTHORIZE,
+    });
+    expect(events()).toEqual([]);
+  });
+
+  it("keeps the guardian's own consent separate and optional", async () => {
+    const s = await family('2009-01-01');
+    const on = await call(s.guardianId, 'POST', `/api/parent/applicant/${s.winterId}/marketing/opt-in`, {
+      wordingVersion: GUARDIAN,
+    });
+    expect(on.json()).toEqual({ guardianSubscribed: true, student: 'not_subscribed' });
+    const off = await call(s.guardianId, 'POST', `/api/parent/applicant/${s.winterId}/marketing/withdraw`);
+    expect(off.json().guardianSubscribed).toBe(false);
+    expect(events().map((e) => e.kind)).toEqual(['opt_in', 'withdraw']);
+  });
+
+  it('records decisions, not clicks: repeating an act changes nothing', async () => {
+    const s = await family('2009-01-01');
+    for (let i = 0; i < 3; i++) {
+      await call(s.studentId, 'POST', '/api/marketing/me/opt-in', { wordingVersion: STUDENT });
+    }
+    await call(s.studentId, 'POST', '/api/marketing/me/withdraw');
+    await call(s.studentId, 'POST', '/api/marketing/me/withdraw');
+    expect(events().map((e) => e.kind)).toEqual(['opt_in', 'withdraw']);
+  });
+
+  it('carries a subscription into a later term, since it belongs to the person', async () => {
+    const s = seed('rejected');
+    db.update(schema.user).set({ dob: '2009-01-01' }).where(eq(schema.user.id, s.studentId)).run();
+    await call(s.studentId, 'POST', '/api/marketing/me/opt-in', { wordingVersion: STUDENT });
+    await startApplication(s.studentId);
+    expect(await studentState(s)).toBe('subscribed');
+  });
+
+  it("will not let a guardian act on another family's application", async () => {
+    const s = await family('2012-01-01');
+    const strangerId = nanoid();
+    db.insert(schema.user).values({ id: strangerId, email: 'stranger@example.com', createdAt: now() }).run();
+    db.insert(schema.userRole).values({ userId: strangerId, role: 'guardian', grantedAt: now() }).run();
+    await call(s.studentId, 'POST', '/api/marketing/me/opt-in', { wordingVersion: STUDENT });
+    const res = await call(strangerId, 'POST', `/api/parent/applicant/${s.winterId}/marketing/authorize-student`, {
+      wordingVersion: AUTHORIZE,
+    });
+    expect(res.statusCode).toBe(404);
+    expect(await studentState(s)).toBe('awaiting_guardian');
   });
 });

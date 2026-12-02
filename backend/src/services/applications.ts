@@ -24,6 +24,7 @@ import {
   type ApplicationStatus,
   type FormContext,
   type PreviousAnswer,
+  type StudentMarketingState,
   type TermKey,
 } from '@rp2/shared';
 import {
@@ -34,6 +35,7 @@ import {
 import { requestGuardianInvite } from '../auth/magic-link.js';
 import { applicantHistory, type CompletedCourse } from './applicant-type.js';
 import { keepableAnswers, recordWrittenEssays } from './essays.js';
+import { studentState } from './marketing.js';
 
 function nowSeconds(): number {
   return Math.floor(Date.now() / 1000);
@@ -290,6 +292,8 @@ export function loadApplicationView(userId: string): ApplicantApplication & {
   previousAnswers: Record<string, PreviousAnswer>;
   /** 'YYYY-MM-DD', collected at first sign-in. Shown read-only for confirmation. */
   dob: string | null;
+  /** The student's marketing-email state, for the box above Submit. */
+  marketing: StudentMarketingState;
 } {
   const app = resolveApplicantApplication(userId);
   const rows = db
@@ -334,6 +338,7 @@ export function loadApplicationView(userId: string): ApplicantApplication & {
     // Earlier essays this applicant may keep. Only offered while editing.
     previousAnswers: app.status === 'draft' ? keepableAnswers(rowFor(app.id)) : {},
     dob: db.select({ dob: user.dob }).from(user).where(eq(user.id, userId)).get()?.dob ?? null,
+    marketing: studentState(userId),
   };
 }
 

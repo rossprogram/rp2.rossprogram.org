@@ -744,3 +744,48 @@ export const surveyResponse = sqliteTable(
     ),
   }),
 );
+
+/*
+ * ==================== marketing consent ====================
+ */
+
+/*
+ * Every marketing-consent act, append-only: an opt-in, a guardian
+ * authorizing an under-16 student's opt-in, or a withdrawal. Current state
+ * is always derived from these (shared/consent.ts), never stored, so the
+ * table answers "who agreed to what wording, when, from which application"
+ * for any moment in the past. Same reasoning as agreement_signature_void.
+ *
+ * Marketing only. Application email (decisions, reminders, guardian
+ * requests) never consults this.
+ */
+export const marketingConsentEvent = sqliteTable(
+  'marketing_consent_event',
+  {
+    id: text('id').primaryKey(),
+    // Whose inbox this is about.
+    subjectUserId: text('subject_user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    subjectKind: text('subject_kind', { enum: ['student', 'guardian'] }).notNull(),
+    kind: text('kind', { enum: ['opt_in', 'guardian_authorized', 'withdraw'] }).notNull(),
+    // The MARKETING_WORDING version on screen. Null for a withdrawal, which
+    // needs no wording to be valid.
+    wordingVersion: text('wording_version'),
+    // Who clicked: the subject, or for guardian_authorized, the guardian.
+    givenByUserId: text('given_by_user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'restrict' }),
+    // The application it was given from. Null for an unsubscribe link.
+    applicationId: text('application_id').references(() => application.id, {
+      onDelete: 'set null',
+    }),
+    // Server clock, never the browser's.
+    at: integer('at').notNull().default(nowSql),
+    ip: text('ip'),
+    userAgent: text('user_agent'),
+  },
+  (t) => ({
+    subjectIdx: index('marketing_consent_subject_idx').on(t.subjectUserId, t.subjectKind),
+  }),
+);

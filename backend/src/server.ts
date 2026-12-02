@@ -18,6 +18,7 @@ import { registerDiscordRoutes } from './routes/discord.js';
 import { registerAdminOnboardingRoutes } from './routes/admin-onboarding.js';
 import { registerMentorRoutes } from './routes/mentor.js';
 import { registerSurveyRoutes } from './routes/surveys.js';
+import { registerMarketingRoutes } from './routes/marketing.js';
 import { initStripe } from './integrations/stripe/index.js';
 import { attachSession } from './auth/session.js';
 import { runMigrations } from './db/migrate.js';
@@ -58,6 +59,7 @@ export async function build() {
   await registerOfferRoutes(app);
   await registerStripeWebhookRoutes(app);
   await registerAgreementRoutes(app);
+  await registerMarketingRoutes(app);
   await registerDiscordRoutes(app);
   await registerAdminOnboardingRoutes(app);
   await registerMentorRoutes(app);

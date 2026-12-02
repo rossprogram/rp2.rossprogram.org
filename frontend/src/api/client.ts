@@ -1,4 +1,10 @@
-import type { ApplicantType, EssayChoice, PreviousAnswer, TermKey } from '@rp2/shared';
+import type {
+  ApplicantType,
+  EssayChoice,
+  PreviousAnswer,
+  StudentMarketingState,
+  TermKey,
+} from '@rp2/shared';
 
 export class ApiError extends Error {
   status: number;
@@ -87,6 +93,8 @@ export type ApplicationView = {
   previousAnswers: Record<string, PreviousAnswer>;
   /** 'YYYY-MM-DD' from first sign-in; not editable on the form. */
   dob: string | null;
+  /** The student's marketing-email state. */
+  marketing: StudentMarketingState;
   submittedAt: number | null;
   updatedAt: number;
   responses: Record<string, unknown>;
@@ -153,10 +161,16 @@ export type ReusableAidDocs = {
   files: { id: string; filename: string }[];
 }[];
 
+export type GuardianMarketingView = {
+  guardianSubscribed: boolean;
+  student: StudentMarketingState;
+};
+
 export function fetchGuardianApplicantView(appId: string): Promise<{
   applicant: GuardianApplicantSummary;
   files: ApplicationFile[];
   reusableAidDocs: ReusableAidDocs;
+  marketing: GuardianMarketingView;
 }> {
   return api.get(`/api/parent/applicant/${encodeURIComponent(appId)}`);
 }
@@ -809,4 +823,27 @@ export function surveyExportUrl(format: 'csv' | 'xlsx', respondent: 'student' | 
 
 export function requestSurveys(body: { dryRun: boolean; includeResponded: boolean }) {
   return api.post<SurveyRequestResult>('/api/admin/surveys/request', body);
+}
+
+/* -------- marketing consent -------- */
+
+export function studentMarketingOptIn(wordingVersion: string): Promise<{ state: StudentMarketingState }> {
+  return api.post('/api/marketing/me/opt-in', { wordingVersion });
+}
+
+export function studentMarketingWithdraw(): Promise<{ state: StudentMarketingState }> {
+  return api.post('/api/marketing/me/withdraw');
+}
+
+type GuardianMarketingAct = 'opt-in' | 'withdraw' | 'authorize-student';
+
+export function guardianMarketing(
+  appId: string,
+  act: GuardianMarketingAct,
+  wordingVersion?: string,
+): Promise<GuardianMarketingView> {
+  return api.post(
+    `/api/parent/applicant/${encodeURIComponent(appId)}/marketing/${act}`,
+    wordingVersion === undefined ? undefined : { wordingVersion },
+  );
 }

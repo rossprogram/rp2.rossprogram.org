@@ -16,9 +16,12 @@ import {
   reuseAidDocs,
   uploadFileWithProgress,
   type ApplicationFile,
+  guardianMarketing,
+  type GuardianMarketingView,
   type ReusableAidDocs,
 } from '../api/client';
-import { termLabel } from '@rp2/shared';
+import { MARKETING_WORDING, termLabel } from '@rp2/shared';
+import { ConsentToggle } from '../features/consent/ConsentToggle';
 import { OfferPanel } from '../features/offer/OfferPanel';
 import { GuardianAgreements } from '../features/agreements/GuardianAgreements';
 
@@ -138,6 +141,15 @@ function GuardianApplicantPage() {
             onChanged={() => qc.invalidateQueries({ queryKey: ['parent', 'applicant', appId] })}
           />
 
+          {q.data?.marketing && (
+            <GuardianMarketing
+              appId={appId}
+              studentName={displayName}
+              view={q.data.marketing}
+              onChanged={() => qc.invalidateQueries({ queryKey: ['parent', 'applicant', appId] })}
+            />
+          )}
+
           <hr />
 
           <CompleteBlock
@@ -243,6 +255,86 @@ function SignatureBlock({
         </p>
       )}
       {error && <p className="text-accent text-sm mt-2">{error}</p>}
+    </section>
+  );
+}
+
+/**
+ * Email about future programs: optional, and nothing to do with completing
+ * the guardian's part. Every guardian gets their own box. If the student is
+ * under 16 and asked for these emails, the guardian is also asked to agree
+ * to that; the student's consent only counts once they do.
+ */
+function GuardianMarketing({
+  appId,
+  studentName,
+  view,
+  onChanged,
+}: {
+  appId: string;
+  studentName: string;
+  view: GuardianMarketingView;
+  onChanged: () => void;
+}) {
+  const own = useMutation({
+    mutationFn: (on: boolean) =>
+      on
+        ? guardianMarketing(appId, 'opt-in', MARKETING_WORDING.guardian.version)
+        : guardianMarketing(appId, 'withdraw'),
+    onSuccess: onChanged,
+  });
+  const authorize = useMutation({
+    mutationFn: () =>
+      guardianMarketing(appId, 'authorize-student', MARKETING_WORDING.guardianAuthorizesStudent.version),
+    onSuccess: onChanged,
+  });
+  // Remember that the box was shown, so ticking it doesn't make it vanish.
+  const [askedChild] = useState(view.student === 'awaiting_guardian');
+
+  return (
+    <section className="mb-10">
+      <h2 className="mb-3">Email about future programs</h2>
+      <p className="text-muted mb-4">
+        Optional. This is separate from emails about this application, which
+        you&rsquo;ll receive either way.
+      </p>
+
+      <ConsentToggle
+        text={MARKETING_WORDING.guardian.text}
+        subscribed={view.guardianSubscribed}
+        pending={own.isPending}
+        onOptIn={() => own.mutate(true)}
+        onWithdraw={() => own.mutate(false)}
+      />
+
+      {askedChild && (
+        <div className="mt-5 border-l-4 border-accent bg-accent-soft/50 px-4 py-3">
+          <p className="text-ink mb-2">
+            {studentName} asked to receive emails about future RP2 programs.
+            Because they&rsquo;re under 16, we need your agreement too.
+          </p>
+          {view.student === 'subscribed' ? (
+            <p className="text-ink mb-0">You&rsquo;ve agreed. Thank you.</p>
+          ) : (
+            <label className="flex items-baseline gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={false}
+                disabled={authorize.isPending}
+                onChange={() => authorize.mutate()}
+                className="accent-accent shrink-0 translate-y-[2px]"
+              />
+              <span className="text-ink">{MARKETING_WORDING.guardianAuthorizesStudent.text}</span>
+            </label>
+          )}
+        </div>
+      )}
+
+      {(own.isError || authorize.isError) && (
+        <p className="text-error text-sm mt-2">
+          That didn&rsquo;t save. Please reload the page and try again.
+        </p>
+      )}
     </section>
   );
 }

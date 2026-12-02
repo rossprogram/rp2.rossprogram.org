@@ -223,7 +223,35 @@ comes after offers, and section rows are already term-keyed).
 
 ### Still open
 
-Nothing at the moment.
+- Privacy policy: the page promises that material changes are emailed to
+  people before they take effect. Is adding an optional marketing opt-in
+  material? (Step 4 updated the text and the effective date; whoever owns
+  the policy should review it, as the spec suggests.)
+
+## Step 4 status: done (marketing consent capture)
+
+- `marketing_consent_event` (migration 0016), append-only: opt_in,
+  guardian_authorized, withdraw; with subject, who gave it, wording version,
+  application, server time, IP, user agent. State is derived, never stored
+  (`shared/consent.ts`). Repeats that change nothing record nothing.
+- Wording versions in `shared/consent.ts`, pinned by `consent.test.ts`;
+  the server refuses consent to any version but the current one.
+- Under 16 (at the time of opting in; unknown DOB counts as under): the
+  student's opt-in is held until the guardian authorizes it; an
+  authorization never carries over to a later opt-in.
+- Student box above Submit on the application; guardian's own box and,
+  when needed, the authorization box on the sign-off page. Already
+  subscribed people see "You're subscribed to RP2 updates" + Unsubscribe.
+- Consent belongs to the person, so it carries across terms.
+- Privacy policy: new "Email about future programs" section; effective date
+  now Dec 2, 2026.
+- Checked in a browser: a 14-year-old ticking their box, then their parent
+  authorizing it; events recorded as expected.
+
+Before the first marketing email (Phase 2): a one-click unsubscribe link in
+every marketing email, and the "Export marketing list". The privacy policy
+now says unsubscribing works "from any such email", so the link must exist
+before any is sent.
 
 ## Step 1 status: done (per-term applications)
 

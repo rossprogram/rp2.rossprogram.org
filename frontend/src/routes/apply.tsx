@@ -1,12 +1,29 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute, Link, redirect } from '@tanstack/react-router';
 import { rootRoute } from './root';
 import { Prose } from '../components/Layout';
-import { ApiError, fetchMe, fetchApplication, listFiles } from '../api/client';
+import {
+  ApiError,
+  fetchMe,
+  fetchApplication,
+  listFiles,
+  studentMarketingOptIn,
+  studentMarketingWithdraw,
+  type ApplicationView,
+} from '../api/client';
+import { ConsentToggle } from '../features/consent/ConsentToggle';
 import { buildFormContext } from '../features/applicant/formContext';
 import { useApplication } from '../features/applicant/useApplication';
 import { SavedIndicator } from '../features/applicant/SavedIndicator';
-import { APPLICATIONS_OPEN, SECTIONS, courseLabel, questionByKey, termLabel } from '@rp2/shared';
+import {
+  APPLICATIONS_OPEN,
+  MARKETING_WORDING,
+  SECTIONS,
+  courseLabel,
+  questionByKey,
+  termLabel,
+  type StudentMarketingState,
+} from '@rp2/shared';
 import {
   sectionProgress,
   firstIncompleteSlug,
@@ -125,6 +142,8 @@ function ApplyIndex() {
 
       <hr />
 
+      {q.data?.status === 'draft' && <StudentMarketing state={q.data.marketing} />}
+
       <p className="text-ink mb-4">
         You won&rsquo;t be able to change your application after submitting.
       </p>
@@ -162,6 +181,50 @@ function ApplyIndex() {
       </div>
 
     </Prose>
+  );
+}
+
+/**
+ * The optional marketing box, separate from the signatures and never a
+ * condition of submitting. Recorded the moment it is ticked.
+ */
+function StudentMarketing({ state }: { state: StudentMarketingState }) {
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: (on: boolean) =>
+      on ? studentMarketingOptIn(MARKETING_WORDING.student.version) : studentMarketingWithdraw(),
+    onSuccess: (r) =>
+      qc.setQueryData<ApplicationView>(['application'], (prev) =>
+        prev ? { ...prev, marketing: r.state } : prev,
+      ),
+  });
+  return (
+    <div className="mb-6 border border-rule px-4 py-3">
+      <ConsentToggle
+        text={MARKETING_WORDING.student.text}
+        subscribed={state !== 'not_subscribed'}
+        subscribedLabel={
+          state === 'awaiting_guardian'
+            ? 'You’ve asked for RP2 updates. They’ll start once your parent or guardian agrees.'
+            : undefined
+        }
+        pending={m.isPending}
+        onOptIn={() => m.mutate(true)}
+        onWithdraw={() => m.mutate(false)}
+      >
+        {state === 'awaiting_guardian' && (
+          <p className="text-sm text-muted italic mt-2 mb-0 ml-7">
+            Because you&rsquo;re under 16, we&rsquo;ll only start emailing you once your
+            parent or guardian agrees on their page.
+          </p>
+        )}
+      </ConsentToggle>
+      {m.isError && (
+        <p className="text-error text-sm mt-2 mb-0">
+          That didn&rsquo;t save. Please reload the page and try again.
+        </p>
+      )}
+    </div>
   );
 }
 

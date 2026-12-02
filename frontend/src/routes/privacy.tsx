@@ -9,7 +9,7 @@ function PrivacyPage() {
         Privacy at ℝℙ².
       </h1>
       <p className="text-muted italic mb-10">
-        Effective September&nbsp;26, 2026.
+        Effective December&nbsp;2, 2026.
       </p>
 
       <div className="prose-mm">
@@ -148,6 +148,33 @@ function PrivacyPage() {
         <p className="mt-4">
           We do not sell your information. We do not send you marketing
           from other organizations. We do not build advertising profiles.
+        </p>
+
+        <H2>Email about future programs</H2>
+
+        <p>
+          Separately, you can choose to hear from ℝℙ² about future programs,
+          courses and events. This is optional, off unless you tick the box,
+          and never a condition of applying or taking part. Applicants are
+          asked on the last page of the application; every parent or
+          guardian is asked, for themselves, when they sign off.
+        </p>
+        <p>
+          For a student under sixteen, their own &ldquo;yes&rdquo; only takes
+          effect once a parent or guardian also agrees. When anyone agrees we
+          record what they were shown, when, and who agreed, so we can show
+          that consent was given.
+        </p>
+        <p>
+          You can unsubscribe at any time, from your account or from any such
+          email, and it is as easy as subscribing was. Unsubscribing does not
+          affect your application.
+        </p>
+        <p>
+          Emails about your application itself &mdash; sign-in links,
+          receipts, requests to a parent or guardian, decisions, offers and
+          class reminders &mdash; are not marketing. You receive those whether
+          or not you subscribe.
         </p>
 
         <H2>Where it lives</H2>

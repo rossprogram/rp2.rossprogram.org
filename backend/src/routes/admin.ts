@@ -10,6 +10,7 @@ import {
   listApplications,
 } from '../services/admin.js';
 import { getObject } from '../integrations/storage/index.js';
+import { buildApplicationExport, buildMarketingExport } from '../services/application-export.js';
 import {
   OfferError,
   buildTemplate,
@@ -44,7 +45,41 @@ const ListQuery = z.object({
   term: z.enum(TERM_KEYS).optional(),
 });
 
+const ExportQuery = z.object({
+  format: z.enum(['csv', 'xlsx']).default('xlsx'),
+  // Omitted means every term.
+  term: z.enum(TERM_KEYS).optional(),
+});
+
+function sendSheet(reply: FastifyReply, buf: Buffer, format: 'csv' | 'xlsx', name: string) {
+  const stamp = new Date().toISOString().slice(0, 10);
+  reply.header(
+    'Content-Type',
+    format === 'csv'
+      ? 'text/csv; charset=utf-8'
+      : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  );
+  reply.header('Content-Disposition', `attachment; filename="${name}-${stamp}.${format}"`);
+  return reply.send(buf);
+}
+
 export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
+  /* -------- exports -------- */
+
+  // Every application, every status, in the frozen Fall 2026 column layout
+  // with newer columns appended. See services/application-export.ts.
+  app.get('/api/admin/export/applications', { preHandler: requireAuth('admin') }, async (req, reply) => {
+    const { format, term } = ExportQuery.parse(req.query);
+    const name = term ? `rp2-applications-${term}` : 'rp2-applications-all-terms';
+    return sendSheet(reply, buildApplicationExport(format, { term }), format, name);
+  });
+
+  // Only people with active marketing consent. Contains no application data.
+  app.get('/api/admin/export/marketing', { preHandler: requireAuth('admin') }, async (req, reply) => {
+    const { format } = ExportQuery.parse(req.query);
+    return sendSheet(reply, buildMarketingExport(format), format, 'rp2-marketing-list');
+  });
+
   app.get(
     '/api/admin/applications',
     { preHandler: requireAuth('admin') },

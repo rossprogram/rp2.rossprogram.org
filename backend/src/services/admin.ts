@@ -10,11 +10,13 @@ import {
   userRole,
 } from '../db/schema.js';
 import { guardianForApplication } from '../db/queries/guardians.js';
-import type { ApplicationStatus, TermKey } from '@rp2/shared';
+import type { ApplicantType, ApplicationStatus, TermKey } from '@rp2/shared';
 
 export type AdminListRow = {
   id: string;
   term: string;
+  /** Null for Fall 2026 rows, which predate classification. */
+  applicantType: ApplicantType | null;
   applicantUserId: string;
   applicantEmail: string;
   legalName: string | null;
@@ -45,6 +47,7 @@ export function listApplications(opts: {
     .select({
       id: application.id,
       term: application.term,
+      applicantType: application.applicantType,
       applicantUserId: application.applicantUserId,
       status: application.status,
       submittedAt: application.submittedAt,
@@ -82,6 +85,7 @@ export function listApplications(opts: {
     return {
       id: r.id,
       term: r.term,
+      applicantType: r.applicantType,
       applicantUserId: r.applicantUserId,
       applicantEmail: r.applicantEmail,
       legalName: readString(responses['student_legal_name']),
@@ -102,6 +106,7 @@ export function listApplications(opts: {
 export type AdminDetail = {
   id: string;
   term: string;
+  applicantType: ApplicantType | null;
   applicantUserId: string;
   applicantEmail: string;
   status: ApplicationStatus;
@@ -133,6 +138,7 @@ export function getApplicationDetail(id: string): AdminDetail | null {
     .select({
       id: application.id,
       term: application.term,
+      applicantType: application.applicantType,
       applicantUserId: application.applicantUserId,
       status: application.status,
       submittedAt: application.submittedAt,
@@ -201,6 +207,7 @@ export function getApplicationDetail(id: string): AdminDetail | null {
   return {
     id: app.id,
     term: app.term,
+    applicantType: app.applicantType,
     applicantUserId: app.applicantUserId,
     applicantEmail: app.applicantEmail,
     status: app.status,

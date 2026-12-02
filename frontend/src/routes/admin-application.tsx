@@ -8,7 +8,14 @@ import {
   fetchMe,
   type AdminApplicationDetail,
 } from '../api/client';
-import { QUESTIONS, SECTIONS, questionByKey } from '@rp2/shared';
+import {
+  SECTIONS,
+  questionByKey,
+  questionsInSection,
+  readEssayChoices,
+  termLabel,
+} from '@rp2/shared';
+import { ApplicantTypeBadge } from '../features/admin/ApplicantTypeBadge';
 
 async function ensureAdmin() {
   const me = await fetchMe();
@@ -70,8 +77,12 @@ function Header({ app }: { app: AdminApplicationDetail }) {
     '(no name)';
   return (
     <>
+      <div className="mb-2">
+        <ApplicantTypeBadge type={app.applicantType} />
+      </div>
       <h1 className="mb-2">{name}</h1>
       <p className="text-muted mb-8 text-sm">
+        <span className="smallcaps">{termLabel(app.term)}</span> ·{' '}
         <span className="smallcaps">{app.status.replace(/_/g, ' ')}</span> ·{' '}
         {app.applicantEmail}
         {submitted && <> · submitted {submitted}</>}
@@ -122,8 +133,10 @@ function SectionBlock({
   sectionKey: (typeof SECTIONS)[number]['key'];
 }) {
   const section = SECTIONS.find((s) => s.key === sectionKey)!;
-  const questions = QUESTIONS.filter((q) => q.section === sectionKey);
+  // Only what this applicant was asked: their path's questions, this term.
+  const questions = questionsInSection(sectionKey, app.applicantType);
   const answered = questions.filter((q) => q.key in app.responses);
+  const choices = readEssayChoices(app.responses);
   if (answered.length === 0) return null;
 
   return (
@@ -135,9 +148,32 @@ function SectionBlock({
       <dl className="space-y-4">
         {questions.map((q) => {
           const raw = app.responses[q.key];
+          if (q.key === 'program_feedback') {
+            // Program feedback, not admissions material: hidden unless asked for.
+            return (
+              <details key={q.key} className="text-sm">
+                <summary className="cursor-pointer smallcaps text-muted text-xs">
+                  Program feedback &middot; not used in admission decisions
+                </summary>
+                <div className="mt-1 whitespace-pre-wrap">
+                  <ResponseView questionKey={q.key} value={raw} />
+                </div>
+              </details>
+            );
+          }
           return (
             <div key={q.key}>
-              <dt className="smallcaps text-muted text-xs">{q.prompt}</dt>
+              <dt className="smallcaps text-muted text-xs">
+                {q.prompt}
+                {choices[q.key]?.mode === 'keep' && (
+                  <span
+                    className="ml-2 inline-block border border-accent text-accent px-1.5 not-italic"
+                    title="Kept unchanged from an earlier application"
+                  >
+                    Reused
+                  </span>
+                )}
+              </dt>
               <dd className="mt-1 whitespace-pre-wrap">
                 <ResponseView questionKey={q.key} value={raw} />
               </dd>
@@ -160,6 +196,7 @@ function ResponseView({
     return <span className="text-muted">—</span>;
   }
   const q = questionByKey(questionKey);
+  if (q?.type === 'confirm') return <>{value === true ? 'Confirmed' : 'Not confirmed'}</>;
   if (Array.isArray(value)) {
     // Course preferences: string of course keys, in rank order.
     if (

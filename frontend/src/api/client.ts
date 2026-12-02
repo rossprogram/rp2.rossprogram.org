@@ -292,6 +292,7 @@ export function fileDownloadUrl(id: string): string {
 export type AdminListRow = {
   id: string;
   term: string;
+  applicantType: ApplicantType | null;
   applicantUserId: string;
   applicantEmail: string;
   legalName: string | null;
@@ -309,13 +310,30 @@ export type AdminListRow = {
 
 export function fetchAdminApplications(
   includeDrafts = false,
+  term: TermKey | 'all' = 'all',
 ): Promise<{ applications: AdminListRow[] }> {
-  const q = includeDrafts ? '?includeDrafts=true' : '';
-  return api.get(`/api/admin/applications${q}`);
+  const params = new URLSearchParams();
+  if (includeDrafts) params.set('includeDrafts', 'true');
+  if (term !== 'all') params.set('term', term);
+  const q = params.toString();
+  return api.get(`/api/admin/applications${q ? `?${q}` : ''}`);
+}
+
+/** Every application, every status; columns in the frozen Fall 2026 order, new ones appended. */
+export function applicationExportUrl(format: 'csv' | 'xlsx', term: TermKey | 'all'): string {
+  return `/api/admin/export/applications?format=${format}${term === 'all' ? '' : `&term=${term}`}`;
+}
+
+/** Only people with active marketing consent. */
+export function marketingExportUrl(format: 'csv' | 'xlsx'): string {
+  return `/api/admin/export/marketing?format=${format}`;
 }
 
 export type AdminApplicationDetail = {
   id: string;
+  term: string;
+  /** Null for Fall 2026 rows, which predate classification. */
+  applicantType: ApplicantType | null;
   applicantUserId: string;
   applicantEmail: string;
   status: ApplicationStatus;

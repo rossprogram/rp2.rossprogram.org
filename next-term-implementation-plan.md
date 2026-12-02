@@ -228,6 +228,33 @@ comes after offers, and section rows are already term-keyed).
   material? (Step 4 updated the text and the effective date; whoever owns
   the policy should review it, as the spec suggests.)
 
+## Step 6 status: done (admin + export). Phase 1 complete.
+
+- `services/application-export.ts` backs both the admin panel's "Export
+  all applications" button and the CLI. Every status (drafts and
+  awaiting_guardian included). Columns: the Fall 2026 layout frozen in its
+  original order (pinned by test), then everything new appended: term,
+  applicant_type, previous_application_ids, previous_courses_completed,
+  the new questions (reflections, program_feedback, whats_changed,
+  confirmations), `<essay>_reused` + `<essay>_source_application_id` per
+  reusable essay, availability_hours_total, availability_utc, the
+  marketing-consent columns, and financial_aid_documents_reused(_from).
+  Every cell is formula-defused; the old CLI export did not do this.
+- "Export marketing list": only active consent (students whose consent is
+  valid, guardian-authorized if under 16; opted-in guardians), with a
+  `kind` column.
+- Applicant list: term filter (defaults to the open round) and
+  applicant-type filter; type badge per row.
+- Review screen: type badge and term; only the questions on that
+  applicant's path; "Reused" tag on kept essays; program feedback
+  collapsed by default; confirmations shown as Confirmed / Not confirmed.
+- Checked in a browser as an admin.
+
+Noticed, not changed: the aid question promises applicants "this answer is
+not shared with reviewers", but the admin review screen shows it. That
+predates this work; hide it there if reviewers other than admins use the
+screen.
+
 ## Step 5 status: done (term copy)
 
 - `applicationWindow()` replaces the `APPLICATIONS_OPEN` constant:

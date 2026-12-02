@@ -4,8 +4,18 @@ import { useState } from 'react';
 import { rootRoute } from './root';
 import { Prose } from '../components/Layout';
 import {
+  APPLICATION_TERM_KEY,
+  TERMS,
+  termLabel,
+  type ApplicantType,
+  type TermKey,
+} from '@rp2/shared';
+import { APPLICANT_TYPE_LABELS, ApplicantTypeBadge } from '../features/admin/ApplicantTypeBadge';
+import {
+  applicationExportUrl,
   fetchAdminApplications,
   fetchMe,
+  marketingExportUrl,
   type AdminListRow,
   type ApplicationStatus,
 } from '../api/client';
@@ -22,15 +32,20 @@ function AdminIndexPage() {
     'all',
   );
   const [query, setQuery] = useState('');
+  // The open round by default; a fall student who applies for winter has a
+  // row in each term.
+  const [term, setTerm] = useState<TermKey | 'all'>(APPLICATION_TERM_KEY);
+  const [typeFilter, setTypeFilter] = useState<ApplicantType | 'all'>('all');
 
   const q = useQuery({
-    queryKey: ['admin', 'applications', includeDrafts],
-    queryFn: () => fetchAdminApplications(includeDrafts),
+    queryKey: ['admin', 'applications', includeDrafts, term],
+    queryFn: () => fetchAdminApplications(includeDrafts, term),
   });
 
   const rows = q.data?.applications ?? [];
   const filtered = rows.filter((r) => {
     if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+    if (typeFilter !== 'all' && r.applicantType !== typeFilter) return false;
     if (!query) return true;
     const needle = query.toLowerCase();
     return (
@@ -88,6 +103,30 @@ function AdminIndexPage() {
           <option value="withdrawn">Withdrawn</option>
           <option value="draft">Draft</option>
         </select>
+        <select
+          className="field-input"
+          value={term}
+          onChange={(e) => setTerm(e.target.value as TermKey | 'all')}
+        >
+          {TERMS.map((t) => (
+            <option key={t.key} value={t.key}>
+              {t.label}
+            </option>
+          ))}
+          <option value="all">All terms</option>
+        </select>
+        <select
+          className="field-input"
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value as ApplicantType | 'all')}
+        >
+          <option value="all">All applicant types</option>
+          {Object.entries(APPLICANT_TYPE_LABELS).map(([k, label]) => (
+            <option key={k} value={k}>
+              {label}
+            </option>
+          ))}
+        </select>
         <label className="text-sm text-muted flex items-center gap-2">
           <input
             type="checkbox"
@@ -96,6 +135,21 @@ function AdminIndexPage() {
           />
           Include drafts
         </label>
+      </div>
+
+      <div className="flex flex-wrap items-baseline gap-3 mb-8 text-sm">
+        <a className="btn btn-primary no-underline" href={applicationExportUrl('xlsx', term)}>
+          Export all applications
+        </a>
+        <a className="text-ink" href={applicationExportUrl('csv', term)}>
+          CSV
+        </a>
+        <span className="text-muted">
+          Every status, {term === 'all' ? 'all terms' : termLabel(term)}.
+        </span>
+        <a className="btn btn-ghost no-underline ml-auto" href={marketingExportUrl('xlsx')}>
+          Export marketing list
+        </a>
       </div>
 
       {q.isError && <p className="text-error">Failed to load applications.</p>}
@@ -145,6 +199,9 @@ function ApplicantRow({ row }: { row: AdminListRow }) {
           </span>
         </Link>
         <div className="text-xs text-muted">{row.applicantEmail}</div>
+        <div className="mt-1">
+          <ApplicantTypeBadge type={row.applicantType} />
+        </div>
         {row.location && (
           <div className="text-xs text-muted">{row.location}</div>
         )}

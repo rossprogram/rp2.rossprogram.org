@@ -119,7 +119,7 @@ export function termLabel(key: string): string {
  * then the site describes the round as opening soon. Closing is automatic:
  * see applicationWindow().
  */
-export const APPLICATIONS_LAUNCHED = false;
+export const APPLICATIONS_LAUNCHED = true;
 
 export type ApplicationWindow = 'not_yet_open' | 'open' | 'closed';
 

@@ -228,6 +228,16 @@ comes after offers, and section rows are already term-keyed).
   material? (Step 4 updated the text and the effective date; whoever owns
   the policy should review it, as the spec suggests.)
 
+## Launch log
+
+- Dec 2, 2026: production DB backed up to /var/lib/rp2/db.pre-winter-2027.sqlite;
+  fe50d48 deployed (migrations 0012-0016 applied); verified live.
+- Dec 2, 2026: APPLICATIONS_LAUNCHED = true committed. Applications close
+  automatically at the end of Dec 14 (New York).
+- Still to do: switch CURRENT_TERM_KEY to winter-2027 after fall ends Dec 12;
+  Phase 2 (duplicate-account check, unsubscribe link before any marketing
+  email, Playwright tests).
+
 ## Step 6 status: done (admin + export). Phase 1 complete.
 
 - `services/application-export.ts` backs both the admin panel's "Export

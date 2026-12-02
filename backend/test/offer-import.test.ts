@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { validateImport, type CurrentRow } from '../src/services/offer-import.js';
-import { TUITION_CENTS } from '@rp2/shared';
+import { tuitionCentsFor } from '@rp2/shared';
 
 /* -------- fixtures -------- */
 
@@ -13,6 +13,7 @@ function app(over: Partial<CurrentRow> = {}): CurrentRow {
     internalNotes: null,
     offer: null,
     hasPaidPayments: false,
+    tuitionCents: 150_000,
     ...over,
   };
 }
@@ -407,7 +408,7 @@ describe('diff', () => {
   });
 
   it('does not warn when aid plus due equals tuition', () => {
-    expect(TUITION_CENTS).toBe(150_000);
+    expect(tuitionCentsFor('fall-2026')).toBe(150_000);
     const { preview } = run(
       [{ ...OK_ROW, aid_amount: '750', amount_due: '750' }],
       snapshot(app()),

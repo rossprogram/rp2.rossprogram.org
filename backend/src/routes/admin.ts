@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { APPLICATION_TERM_KEY, TERM_KEYS } from '@rp2/shared';
 import { requireAuth } from '../auth/session.js';
 import { discordEnabled } from '../integrations/discord/index.js';
 import { syncMember } from '../services/discord-sync.js';
@@ -22,18 +23,25 @@ import { sendEmail } from '../integrations/email/ses.js';
 import { renderOfferPublishedEmail } from '../integrations/email/templates.js';
 import { env } from '../env.js';
 
+// One offer sheet is one term. Defaults to the term families applied to.
+const TermParam = z.enum(TERM_KEYS).default(APPLICATION_TERM_KEY);
+
 const TemplateQuery = z.object({
   format: z.enum(['csv', 'xlsx']).default('csv'),
+  term: TermParam,
 });
 
 const UploadQuery = z.object({
   filename: z.string().min(1).max(255).default('upload.csv'),
+  term: TermParam,
 });
 
 const ListQuery = z.object({
   includeDrafts: z
     .union([z.literal('true'), z.literal('false'), z.literal('1'), z.literal('0')])
     .optional(),
+  // Omitted means every term.
+  term: z.enum(TERM_KEYS).optional(),
 });
 
 export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
@@ -45,7 +53,8 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       const includeDrafts = parsed.success
         ? parsed.data.includeDrafts === 'true' || parsed.data.includeDrafts === '1'
         : false;
-      const applications = listApplications({ includeDrafts });
+      const term = parsed.success ? parsed.data.term : undefined;
+      const applications = listApplications({ includeDrafts, term });
       return { applications };
     },
   );
@@ -84,8 +93,8 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     '/api/admin/offers/template',
     { preHandler: requireAuth('admin') },
     async (req, reply) => {
-      const { format } = TemplateQuery.parse(req.query);
-      const buf = buildTemplate(format);
+      const { format, term } = TemplateQuery.parse(req.query);
+      const buf = buildTemplate(format, term);
       const stamp = new Date().toISOString().slice(0, 10);
       reply.header(
         'Content-Type',
@@ -95,7 +104,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       );
       reply.header(
         'Content-Disposition',
-        `attachment; filename="rp2-offers-${stamp}.${format}"`,
+        `attachment; filename="rp2-offers-${term}-${stamp}.${format}"`,
       );
       return reply.send(buf);
     },
@@ -107,13 +116,13 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     '/api/admin/offers/preview',
     { preHandler: requireAuth('admin') },
     async (req, reply) => {
-      const { filename } = UploadQuery.parse(req.query);
+      const { filename, term } = UploadQuery.parse(req.query);
       const buf = req.body;
       if (!Buffer.isBuffer(buf)) {
         return reply.code(400).send({ error: 'expected_binary_body' });
       }
       try {
-        return { preview: previewImport(buf, filename) };
+        return { preview: previewImport(buf, filename, term) };
       } catch (err) {
         return sendOfferError(reply, err);
       }
@@ -124,7 +133,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     '/api/admin/offers/publish',
     { preHandler: requireAuth('admin') },
     async (req, reply) => {
-      const { filename } = UploadQuery.parse(req.query);
+      const { filename, term } = UploadQuery.parse(req.query);
       const buf = req.body;
       if (!Buffer.isBuffer(buf)) {
         return reply.code(400).send({ error: 'expected_binary_body' });
@@ -141,6 +150,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
           importId,
           expectedHash: typeof expectedHash === 'string' ? expectedHash : '',
           adminUserId: req.currentUser!.id,
+          term,
         });
         req.log.info(
           { importId: result.importId, applied: result.applied },

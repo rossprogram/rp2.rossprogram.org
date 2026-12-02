@@ -88,7 +88,7 @@ describe('readSheet', () => {
   it('lets the validator reject a file that is not a spreadsheet', () => {
     const junk = Buffer.from([0x00, 0x01, 0x02, 0x03, 0xff, 0xfe]);
     expect(() => readSheet(junk)).not.toThrow();
-    const p = previewImport(junk, 'photo.jpg');
+    const p = previewImport(junk, 'photo.jpg', 'fall-2026');
     expect(p.fatal.map((f) => f.code)).toContain('missing_key_column');
     expect(p.changedRows).toEqual([]);
   });

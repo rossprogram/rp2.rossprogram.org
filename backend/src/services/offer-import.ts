@@ -5,7 +5,6 @@ import {
   FAMILY_OWNED_STATUSES,
   IMPORT_MAX_ROWS,
   OFFER_IMPORT_COLUMNS,
-  TUITION_CENTS,
   deriveStatus,
   formatCents,
   parseDeadline,
@@ -48,6 +47,8 @@ export type CurrentRow = {
   internalNotes: string | null;
   offer: OfferSnapshot | null;
   hasPaidPayments: boolean;
+  /** Full tuition for this application's term, before aid. */
+  tuitionCents: number;
 };
 
 export type OfferSnapshot = {
@@ -337,10 +338,10 @@ export function validateImport(
     }
 
     // -- warnings
-    if (effective.aidAmountCents + effective.amountDueCents !== TUITION_CENTS && nextStatus === 'accepted') {
+    if (effective.aidAmountCents + effective.amountDueCents !== cur.tuitionCents && nextStatus === 'accepted') {
       warnings.push(
         issue(rowNo, 'amount_due', 'tuition_mismatch',
-          `Aid ${formatCents(effective.aidAmountCents)} + due ${formatCents(effective.amountDueCents)} does not equal tuition ${formatCents(TUITION_CENTS)}.`),
+          `Aid ${formatCents(effective.aidAmountCents)} + due ${formatCents(effective.amountDueCents)} does not equal tuition ${formatCents(cur.tuitionCents)}.`),
       );
     }
     if (effective.enrollmentDeadline && effective.enrollmentDeadline < today) {

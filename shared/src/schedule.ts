@@ -24,21 +24,26 @@
  */
 
 import { PROGRAM_TIMEZONE } from './offers.js';
+import { CURRENT_TERM_KEY, termByKey, type TermKey } from './terms.js';
 
 /* ==================== the term ==================== */
 
-/** The pilot term. The first term key the system has ever had. */
-export const TERM_KEY = 'fall-2026';
-export const TERM_START = '2026-09-27'; // Sunday
-export const TERM_END = '2026-12-12'; // Saturday
+/*
+ * The term this file schedules: CURRENT_TERM_KEY, the one in class. Kept as
+ * named constants because the scheduling code and its tests read them
+ * directly; terms.ts is where they are actually defined.
+ */
+const CURRENT_TERM = termByKey(CURRENT_TERM_KEY);
+export const TERM_KEY: TermKey = CURRENT_TERM.key;
+export const TERM_START = CURRENT_TERM.start;
+export const TERM_END = CURRENT_TERM.end;
 
 /**
  * No sessions this week. Inclusive, and expressed as plain dates because the
  * break is a run of days, not an interval of instants.
  */
-export const TERM_BREAKS: readonly { from: string; to: string; reason: string }[] = [
-  { from: '2026-11-23', to: '2026-11-29', reason: 'US Thanksgiving' },
-];
+export const TERM_BREAKS: readonly { from: string; to: string; reason: string }[] =
+  CURRENT_TERM.breaks;
 
 /** Both kinds of weekly meeting. Separately scheduled, so separately modelled. */
 export const SESSION_KINDS = ['problem_session', 'office_hours'] as const;

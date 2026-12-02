@@ -12,7 +12,8 @@
  * mentor mid-session.
  */
 
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
+import { applicationForTerm, offerApplication } from '../db/queries/applications.js';
 import { nanoid } from 'nanoid';
 import {
   discordNickname,
@@ -20,6 +21,7 @@ import {
   groupRoleName,
   sectionRoleKey,
   sectionRoleName,
+  CURRENT_TERM_KEY,
 } from '@rp2/shared';
 import { db } from '../db/client.js';
 import { application, discordLink, discordRole, offer, user } from '../db/schema.js';
@@ -389,7 +391,7 @@ function enrolledApplicationIds(): string[] {
   return db
     .select({ id: application.id })
     .from(application)
-    .where(eq(application.status, 'enrolled'))
+    .where(and(eq(application.status, 'enrolled'), eq(application.term, CURRENT_TERM_KEY)))
     .all()
     .map((r) => r.id);
 }
@@ -406,24 +408,28 @@ export function linkForApplication(applicationId: string): LinkRow | null {
   return row ?? null;
 }
 
-/** The application a Discord account belongs to — the /whois lookup. */
+/**
+ * The application a Discord account belongs to — the /whois lookup.
+ *
+ * A returning student has one application per term; staff asking "who is
+ * this?" mean the one in class, so CURRENT_TERM_KEY wins, then the most
+ * recent offer, then the most recent application of any kind.
+ */
 export function applicationForDiscordUser(discordUserId: string): {
   applicationId: string;
   userId: string;
   email: string;
 } | null {
-  const row = db
-    .select({
-      applicationId: application.id,
-      userId: discordLink.userId,
-      email: user.email,
-    })
+  const link = db
+    .select({ userId: discordLink.userId, email: user.email })
     .from(discordLink)
-    .innerJoin(application, eq(application.applicantUserId, discordLink.userId))
     .innerJoin(user, eq(user.id, discordLink.userId))
     .where(eq(discordLink.discordUserId, discordUserId))
     .get();
-  return row ?? null;
+  if (!link) return null;
+  const app = applicationForTerm(link.userId, CURRENT_TERM_KEY) ?? offerApplication(link.userId);
+  if (!app) return null;
+  return { applicationId: app.id, userId: link.userId, email: link.email };
 }
 
 function markSynced(userId: string, opts: { joined: boolean }): void {

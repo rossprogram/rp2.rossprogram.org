@@ -7,7 +7,8 @@ import {
   IMPORT_MAX_BYTES,
   IMPORT_MAX_ROWS,
   OFFER_IMPORT_COLUMNS,
-  TUITION_CENTS,
+  tuitionCentsFor,
+  type TermKey,
   courseLabel,
   deriveStatus,
   csvGuard,
@@ -153,17 +154,26 @@ export function readSheet(buf: Buffer): ParsedSheet {
 
 /* ==================== the current-state snapshot ==================== */
 
-/** Load every application the validator might need, keyed by id. */
-export function loadCurrentRows(): Map<string, CurrentRow> {
+/**
+ * Load every application in `term` the validator might need, keyed by id.
+ *
+ * One sheet is one term. A returning student has a row per term, and a
+ * template mixing them would invite publishing a winter decision onto the
+ * fall application; scoped like this, an app_id from another term is simply
+ * not found and the row is refused.
+ */
+export function loadCurrentRows(term: TermKey): Map<string, CurrentRow> {
   const apps = db
     .select({
       id: application.id,
       status: application.status,
+      term: application.term,
       internalNotes: application.decisionNotes,
       email: user.email,
     })
     .from(application)
     .innerJoin(user, eq(user.id, application.applicantUserId))
+    .where(eq(application.term, term))
     .all();
 
   const offers = new Map(
@@ -207,6 +217,7 @@ export function loadCurrentRows(): Map<string, CurrentRow> {
           }
         : null,
       hasPaidPayments: paidIds.has(a.id),
+      tuitionCents: tuitionCentsFor(a.term),
     });
   }
   return out;
@@ -306,8 +317,8 @@ const TEMPLATE_STATUSES: ApplicationStatus[] = [
  * "empty cell means clear this field" safe, and what makes an untouched
  * download re-import as zero changes.
  */
-export function buildTemplate(format: 'csv' | 'xlsx'): Buffer {
-  const current = loadCurrentRows();
+export function buildTemplate(format: 'csv' | 'xlsx', term: TermKey): Buffer {
+  const current = loadCurrentRows(term);
   const rows = [...current.values()]
     .filter((r) => TEMPLATE_STATUSES.includes(r.status))
     .sort((a, b) => (a.studentName ?? '').localeCompare(b.studentName ?? ''));
@@ -431,9 +442,9 @@ function dollars(cents: number): string {
 
 /* ==================== preview and publish ==================== */
 
-export function previewImport(buf: Buffer, filename: string): ImportPreview {
+export function previewImport(buf: Buffer, filename: string, term: TermKey): ImportPreview {
   const { rows, headers, fileHash } = readSheet(buf);
-  const { preview } = validateImport(rows, headers, loadCurrentRows(), { filename, fileHash });
+  const { preview } = validateImport(rows, headers, loadCurrentRows(term), { filename, fileHash });
   return preview;
 }
 
@@ -450,6 +461,7 @@ export function publishImport(input: {
   importId: string;
   expectedHash: string;
   adminUserId: string;
+  term: TermKey;
 }): PublishResult {
   const existing = db.select().from(offerImport).where(eq(offerImport.id, input.importId)).get();
   if (existing) {
@@ -469,7 +481,7 @@ export function publishImport(input: {
     );
   }
 
-  const { preview, resolved } = validateImport(rows, headers, loadCurrentRows(), {
+  const { preview, resolved } = validateImport(rows, headers, loadCurrentRows(input.term), {
     filename: input.filename,
     fileHash,
   });
@@ -756,7 +768,7 @@ export function loadOfferEnvelope(
   paymentsEnabled: boolean,
 ): OfferEnvelope {
   const app = db
-    .select({ id: application.id, status: application.status })
+    .select({ id: application.id, status: application.status, term: application.term })
     .from(application)
     .where(eq(application.id, applicationId))
     .get();
@@ -787,7 +799,7 @@ export function loadOfferEnvelope(
       cohort: o.cohort,
       problemSession: o.problemSession,
       officeHours: o.officeHours,
-      tuitionCents: TUITION_CENTS,
+      tuitionCents: tuitionCentsFor(app.term),
       aidAmountCents: o.aidAmountCents,
       amountDueCents: o.amountDueCents,
       enrollmentDeadline: o.enrollmentDeadline,

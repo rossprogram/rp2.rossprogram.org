@@ -12,7 +12,7 @@
  * six copies of one lookup.
  */
 
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import {
   PROGRAM_TIMEZONE,
   SESSION_KINDS,
@@ -20,6 +20,7 @@ import {
   courseLabel,
   formatScheduleString,
   type SessionKind,
+  CURRENT_TERM_KEY,
 } from '@rp2/shared';
 import { db } from '../db/client.js';
 import {
@@ -129,7 +130,7 @@ export function mentorView(userId: string, isAdmin: boolean, now: number): Mento
     .from(application)
     .innerJoin(offer, eq(offer.applicationId, application.id))
     .innerJoin(user, eq(user.id, application.applicantUserId))
-    .where(eq(application.status, 'enrolled'))
+    .where(and(eq(application.status, 'enrolled'), eq(application.term, CURRENT_TERM_KEY)))
     .all()
     .filter((r) => r.label !== null && labels.includes(r.label));
 

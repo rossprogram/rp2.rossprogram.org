@@ -85,6 +85,13 @@
       "when": 1793134888762,
       "tag": "0011_survey_responses",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796184656871,
+      "tag": "0012_application_term",
+      "breakpoints": true
     }
   ]
 }

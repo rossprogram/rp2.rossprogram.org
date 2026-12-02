@@ -1,3 +1,5 @@
+import type { TermKey } from '@rp2/shared';
+
 export class ApiError extends Error {
   status: number;
   body: unknown;
@@ -71,6 +73,8 @@ export type GuardianStatus = {
 export type ApplicationView = {
   id: string;
   status: ApplicationStatus;
+  /** A TermKey; see shared/terms.ts. */
+  term: string;
   submittedAt: number | null;
   updatedAt: number;
   responses: Record<string, unknown>;
@@ -103,6 +107,7 @@ export function resendGuardianInvite(): Promise<{ ok: true }> {
 
 export type GuardianApplicantSummary = {
   applicationId: string;
+  term: string;
   applicantName: string;
   applicantEmail: string;
   status: ApplicationStatus;
@@ -231,6 +236,7 @@ export function fileDownloadUrl(id: string): string {
 
 export type AdminListRow = {
   id: string;
+  term: string;
   applicantUserId: string;
   applicantEmail: string;
   legalName: string | null;
@@ -445,13 +451,13 @@ async function postBinary<T>(
   return data as T;
 }
 
-export function offerTemplateUrl(format: 'csv' | 'xlsx'): string {
-  return `/api/admin/offers/template?format=${format}`;
+export function offerTemplateUrl(format: 'csv' | 'xlsx', term: TermKey): string {
+  return `/api/admin/offers/template?format=${format}&term=${term}`;
 }
 
-export async function previewOfferImport(file: File): Promise<ImportPreview> {
+export async function previewOfferImport(file: File, term: TermKey): Promise<ImportPreview> {
   const res = await postBinary<{ preview: ImportPreview }>(
-    `/api/admin/offers/preview?filename=${encodeURIComponent(file.name)}`,
+    `/api/admin/offers/preview?filename=${encodeURIComponent(file.name)}&term=${term}`,
     file,
   );
   return res.preview;
@@ -461,9 +467,10 @@ export function publishOfferImport(
   file: File,
   importId: string,
   fileHash: string,
+  term: TermKey,
 ): Promise<PublishResult> {
   return postBinary<PublishResult>(
-    `/api/admin/offers/publish?filename=${encodeURIComponent(file.name)}`,
+    `/api/admin/offers/publish?filename=${encodeURIComponent(file.name)}&term=${term}`,
     file,
     { 'x-import-id': importId, 'x-file-hash': fileHash },
   );

@@ -11,7 +11,7 @@ import {
   inviteApplicantFromParent,
 } from '../api/client';
 import type { GuardianApplicantSummary } from '../api/client';
-import { APPLICATIONS_OPEN } from '@rp2/shared';
+import { APPLICATIONS_OPEN, termLabel } from '@rp2/shared';
 
 async function ensureGuardian() {
   const me = await fetchMe();
@@ -244,6 +244,7 @@ function ApplicantCard({ applicant }: { applicant: GuardianApplicantSummary }) {
           <span className="text-ink group-hover:underline underline-offset-4">
             {displayName}
           </span>
+          <span className="text-muted"> &middot; {termLabel(applicant.term)}</span>
           <span className={`block text-sm italic ${statusColor}`}>
             {statusText}
           </span>

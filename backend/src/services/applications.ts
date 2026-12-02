@@ -12,10 +12,17 @@ import {
   userRole,
 } from '../db/schema.js';
 import {
+  APPLICATION_TERM_KEY,
   APPLICATIONS_OPEN,
   normalizeTimeZone,
   type ApplicationStatus,
+  type TermKey,
 } from '@rp2/shared';
+import {
+  applicationForTerm,
+  latestApplication,
+  type ApplicationRow,
+} from '../db/queries/applications.js';
 import { requestGuardianInvite } from '../auth/magic-link.js';
 
 function nowSeconds(): number {
@@ -59,45 +66,71 @@ function coerceAnswer(key: string, value: unknown): unknown {
   return normalizeTimeZone(value) ?? value.trim();
 }
 
-export function getOrCreateApplication(userId: string): {
+export type ApplicantApplication = {
   id: string;
   status: ApplicationStatus;
+  term: string;
   submittedAt: number | null;
   updatedAt: number;
-} {
-  const existing = db
-    .select()
-    .from(application)
-    .where(eq(application.applicantUserId, userId))
-    .get();
-  if (existing) {
-    return {
-      id: existing.id,
-      status: existing.status,
-      submittedAt: existing.submittedAt,
-      updatedAt: existing.updatedAt,
-    };
-  }
-  const id = nanoid();
-  const now = nowSeconds();
+};
+
+function toApplicantApplication(row: ApplicationRow): ApplicantApplication {
+  return {
+    id: row.id,
+    status: row.status,
+    term: row.term,
+    submittedAt: row.submittedAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+/**
+ * The user's application for `term`, created as an empty draft if they have
+ * none. Idempotent under concurrent tabs: the unique (applicant, term) index
+ * makes a second insert a no-op, and both callers then read the same row.
+ */
+export function getOrCreateApplicationForTerm(userId: string, term: TermKey): ApplicantApplication {
+  const existing = applicationForTerm(userId, term);
+  if (existing) return toApplicantApplication(existing);
   db.insert(application)
-    .values({ id, applicantUserId: userId, status: 'draft' })
+    .values({ id: nanoid(), applicantUserId: userId, status: 'draft', term })
+    .onConflictDoNothing()
     .run();
   db.insert(applicantProfile)
     .values({ userId })
     .onConflictDoNothing()
     .run();
-  return { id, status: 'draft', submittedAt: null, updatedAt: now };
+  return toApplicantApplication(applicationForTerm(userId, term)!);
 }
 
-export function loadApplicationView(userId: string): {
-  id: string;
-  status: ApplicationStatus;
-  submittedAt: number | null;
-  updatedAt: number;
+/**
+ * The application the student's own pages (/apply, /status, their files) are
+ * about.
+ *
+ *   - Their APPLICATION_TERM_KEY application, if they have started one.
+ *   - Otherwise, if they have never had an application at all, a fresh draft
+ *     in APPLICATION_TERM_KEY — the same "first visit creates the draft"
+ *     behaviour a brand-new applicant always had.
+ *   - Otherwise their most recent earlier application, so a fall student
+ *     still lands on their fall status and offer until they choose to start
+ *     a winter application.
+ *
+ * Starting an application for a new term when an earlier one exists is an
+ * explicit act (getOrCreateApplicationForTerm), never a side effect of
+ * viewing a page.
+ */
+export function resolveApplicantApplication(userId: string): ApplicantApplication {
+  const current = applicationForTerm(userId, APPLICATION_TERM_KEY);
+  if (current) return toApplicantApplication(current);
+  const latest = latestApplication(userId);
+  if (latest) return toApplicantApplication(latest);
+  return getOrCreateApplicationForTerm(userId, APPLICATION_TERM_KEY);
+}
+
+export function loadApplicationView(userId: string): ApplicantApplication & {
   responses: Record<string, unknown>;
 } {
-  const app = getOrCreateApplication(userId);
+  const app = resolveApplicantApplication(userId);
   const rows = db
     .select({
       questionKey: applicationResponse.questionKey,
@@ -150,13 +183,13 @@ export async function upsertResponses(
   userId: string,
   incoming: Record<string, unknown>,
 ): Promise<{ updatedAt: number }> {
-  const app = getOrCreateApplication(userId);
+  const app = resolveApplicantApplication(userId);
   // Applicant can still edit while awaiting the guardian; once the whole
   // thing is `submitted` or beyond, it's locked.
   if (app.status !== 'draft' && app.status !== 'awaiting_guardian') {
     throw new ApplicationLocked(app.status);
   }
-  assertAcceptingDraft(app.status);
+  assertAcceptingDraft(app);
   const now = nowSeconds();
 
   const guardianAction = decideGuardianAction(userId, incoming);
@@ -419,12 +452,21 @@ function syncCoursePreferences(applicationId: string, value: unknown): void {
 }
 
 /**
- * With applications closed, a draft is frozen: no answers, files, or submit.
+ * Whether a draft can still be worked on. With applications closed, a draft
+ * is frozen: no answers, files, or submit. A draft for any term other than
+ * APPLICATION_TERM_KEY is frozen for good — an unfinished Fall 2026 draft is
+ * not a way into Winter 2027, which starts its own application.
+ *
  * Anything already submitted — `awaiting_guardian` included — is past this
  * gate, so a family mid-signature can still finish.
  */
-function assertAcceptingDraft(status: ApplicationStatus): void {
-  if (!APPLICATIONS_OPEN && status === 'draft') throw new ApplicationsClosed();
+export function isDraftFrozen(app: { status: ApplicationStatus; term: string }): boolean {
+  if (app.status !== 'draft') return false;
+  return !APPLICATIONS_OPEN || app.term !== APPLICATION_TERM_KEY;
+}
+
+function assertAcceptingDraft(app: { status: ApplicationStatus; term: string }): void {
+  if (isDraftFrozen(app)) throw new ApplicationsClosed();
 }
 
 export class ApplicationsClosed extends Error {
@@ -444,11 +486,11 @@ export function submitApplication(userId: string): {
   status: ApplicationStatus;
   submittedAt: number;
 } {
-  const app = getOrCreateApplication(userId);
+  const app = resolveApplicantApplication(userId);
   if (app.status !== 'draft') {
     throw new ApplicationLocked(app.status);
   }
-  assertAcceptingDraft(app.status);
+  assertAcceptingDraft(app);
   const now = nowSeconds();
 
   // If the guardian raced ahead of the applicant and already finished their

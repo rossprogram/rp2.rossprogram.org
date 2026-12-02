@@ -10,10 +10,11 @@ import {
   user,
   userRole,
 } from '../db/schema.js';
-import type { ApplicationStatus } from '@rp2/shared';
+import type { ApplicationStatus, TermKey } from '@rp2/shared';
 
 export type AdminListRow = {
   id: string;
+  term: string;
   applicantUserId: string;
   applicantEmail: string;
   legalName: string | null;
@@ -36,10 +37,14 @@ const RESPONSE_KEYS_FOR_LIST = [
   'student_grade_level',
 ] as const;
 
-export function listApplications(opts: { includeDrafts: boolean }): AdminListRow[] {
+export function listApplications(opts: {
+  includeDrafts: boolean;
+  term?: TermKey | undefined;
+}): AdminListRow[] {
   const rows = db
     .select({
       id: application.id,
+      term: application.term,
       applicantUserId: application.applicantUserId,
       status: application.status,
       submittedAt: application.submittedAt,
@@ -48,6 +53,7 @@ export function listApplications(opts: { includeDrafts: boolean }): AdminListRow
     })
     .from(application)
     .innerJoin(user, eq(user.id, application.applicantUserId))
+    .where(opts.term ? eq(application.term, opts.term) : undefined)
     .orderBy(desc(application.submittedAt), desc(application.updatedAt))
     .all();
 
@@ -80,6 +86,7 @@ export function listApplications(opts: { includeDrafts: boolean }): AdminListRow
       .all().length;
     return {
       id: r.id,
+      term: r.term,
       applicantUserId: r.applicantUserId,
       applicantEmail: r.applicantEmail,
       legalName: readString(responses['student_legal_name']),
@@ -99,6 +106,7 @@ export function listApplications(opts: { includeDrafts: boolean }): AdminListRow
 
 export type AdminDetail = {
   id: string;
+  term: string;
   applicantUserId: string;
   applicantEmail: string;
   status: ApplicationStatus;
@@ -129,6 +137,7 @@ export function getApplicationDetail(id: string): AdminDetail | null {
   const app = db
     .select({
       id: application.id,
+      term: application.term,
       applicantUserId: application.applicantUserId,
       status: application.status,
       submittedAt: application.submittedAt,
@@ -206,6 +215,7 @@ export function getApplicationDetail(id: string): AdminDetail | null {
 
   return {
     id: app.id,
+    term: app.term,
     applicantUserId: app.applicantUserId,
     applicantEmail: app.applicantEmail,
     status: app.status,

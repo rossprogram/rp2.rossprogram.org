@@ -23,6 +23,7 @@ import {
   normalizePlace,
   resolveCountry,
   type ResolvedCountry,
+  CURRENT_TERM_KEY,
 } from '@rp2/shared';
 import { db } from '../db/client.js';
 import { application, applicationResponse, discordRole } from '../db/schema.js';
@@ -128,11 +129,18 @@ export type CountryRolePlan = {
 export async function ensureCountryRoles(
   opts: { dryRun?: boolean; scope?: CountryScope } = {},
 ): Promise<CountryRolePlan> {
-  const statuses = opts.scope === 'applicants' ? [...APPLIED] : (['enrolled'] as const);
+  // Enrolled means enrolled in the term in class; fall students stay
+  // 'enrolled' in fall-2026 forever. The applicants tally is a headcount of
+  // every application across terms, so a student who
+  // applied in two terms counts twice.
   const ids = db
     .select({ id: application.id })
     .from(application)
-    .where(inArray(application.status, [...statuses]))
+    .where(
+      opts.scope === 'applicants'
+        ? inArray(application.status, [...APPLIED])
+        : and(eq(application.status, 'enrolled'), eq(application.term, CURRENT_TERM_KEY)),
+    )
     .all()
     .map((r) => r.id);
 

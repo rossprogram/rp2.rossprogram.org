@@ -15,8 +15,12 @@ import { ApplicationStatus } from './application.js';
 /** Program-local time. Enrollment deadlines are calendar days in this zone. */
 export const PROGRAM_TIMEZONE = 'America/New_York';
 
-/** Working tuition figure for the pilot; see planning/Ross Projective Overview-2.txt. */
-export const TUITION_CENTS = 150_000;
+/*
+ * Tuition is per term: $1,500 for the Fall 2026 pilot, $2,250 from Winter
+ * 2027. Use tuitionCentsFor(application.term) from terms.ts; there is
+ * deliberately no single TUITION_CENTS any more, because a fall row checked
+ * against the winter price would fail re-import.
+ */
 
 /*
  * `roleName` and `abbrev` exist for Discord: a section role reads

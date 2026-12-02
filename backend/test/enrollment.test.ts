@@ -138,7 +138,7 @@ async function publishOffer(s: ReturnType<typeof seed>, over: Record<string, str
 
   const preview = await app.inject({
     method: 'POST',
-    url: '/api/admin/offers/preview?filename=offers.csv',
+    url: '/api/admin/offers/preview?filename=offers.csv&term=fall-2026',
     headers: { 'content-type': 'application/octet-stream', cookie: `rp2_sid=${cookie}` },
     payload: buf,
   });
@@ -148,7 +148,7 @@ async function publishOffer(s: ReturnType<typeof seed>, over: Record<string, str
   const importId = nanoid();
   const publish = await app.inject({
     method: 'POST',
-    url: '/api/admin/offers/publish?filename=offers.csv',
+    url: '/api/admin/offers/publish?filename=offers.csv&term=fall-2026',
     headers: {
       'content-type': 'application/octet-stream',
       cookie: `rp2_sid=${cookie}`,
@@ -211,7 +211,7 @@ describe('import and notify', () => {
 
     const again = await app.inject({
       method: 'POST',
-      url: '/api/admin/offers/publish?filename=offers.csv',
+      url: '/api/admin/offers/publish?filename=offers.csv&term=fall-2026',
       headers: {
         'content-type': 'application/octet-stream',
         cookie: `rp2_sid=${cookie}`,
@@ -229,7 +229,7 @@ describe('import and notify', () => {
     const cookie = login(s.adminId);
     const res = await app.inject({
       method: 'POST',
-      url: '/api/admin/offers/publish?filename=offers.csv',
+      url: '/api/admin/offers/publish?filename=offers.csv&term=fall-2026',
       headers: {
         'content-type': 'application/octet-stream',
         cookie: `rp2_sid=${cookie}`,
@@ -247,7 +247,7 @@ describe('import and notify', () => {
     const cookie = login(s.adminId);
     const res = await app.inject({
       method: 'POST',
-      url: '/api/admin/offers/publish?filename=offers.csv',
+      url: '/api/admin/offers/publish?filename=offers.csv&term=fall-2026',
       headers: {
         'content-type': 'application/octet-stream',
         cookie: `rp2_sid=${cookie}`,
@@ -264,7 +264,7 @@ describe('import and notify', () => {
     const cookie = login(s.studentId);
     const res = await app.inject({
       method: 'GET',
-      url: '/api/admin/offers/template',
+      url: '/api/admin/offers/template?term=fall-2026',
       headers: { cookie: `rp2_sid=${cookie}` },
     });
     expect(res.statusCode).toBe(403);
@@ -283,7 +283,7 @@ describe('the family side', () => {
     ]);
     await app.inject({
       method: 'POST',
-      url: '/api/admin/offers/publish?filename=o.csv',
+      url: '/api/admin/offers/publish?filename=o.csv&term=fall-2026',
       headers: {
         'content-type': 'application/octet-stream',
         cookie: `rp2_sid=${cookie}`,
@@ -651,13 +651,13 @@ describe('what publish actually writes', () => {
     const buf = sheetOf([{ app_id: s.appId, section: '', notes: '' }]);
     const prev = await app.inject({
       method: 'POST',
-      url: '/api/admin/offers/preview?filename=clear.csv',
+      url: '/api/admin/offers/preview?filename=clear.csv&term=fall-2026',
       headers: { 'content-type': 'application/octet-stream', cookie: `rp2_sid=${cookie}` },
       payload: buf,
     });
     await app.inject({
       method: 'POST',
-      url: '/api/admin/offers/publish?filename=clear.csv',
+      url: '/api/admin/offers/publish?filename=clear.csv&term=fall-2026',
       headers: {
         'content-type': 'application/octet-stream',
         cookie: `rp2_sid=${cookie}`,
@@ -688,7 +688,7 @@ describe('what publish actually writes', () => {
     const buf = sheetOf([{ app_id: s.appId, problem_session: 'Wed 20:00' }]);
     const prev = await app.inject({
       method: 'POST',
-      url: '/api/admin/offers/preview?filename=r.csv',
+      url: '/api/admin/offers/preview?filename=r.csv&term=fall-2026',
       headers: { 'content-type': 'application/octet-stream', cookie: `rp2_sid=${cookie}` },
       payload: buf,
     });
@@ -699,7 +699,7 @@ describe('what publish actually writes', () => {
 
     await app.inject({
       method: 'POST',
-      url: '/api/admin/offers/publish?filename=r.csv',
+      url: '/api/admin/offers/publish?filename=r.csv&term=fall-2026',
       headers: {
         'content-type': 'application/octet-stream',
         cookie: `rp2_sid=${cookie}`,
@@ -744,14 +744,14 @@ describe('notification', () => {
     ]);
     const prev = await app.inject({
       method: 'POST',
-      url: '/api/admin/offers/preview?filename=n.csv',
+      url: '/api/admin/offers/preview?filename=n.csv&term=fall-2026',
       headers: { 'content-type': 'application/octet-stream', cookie: `rp2_sid=${cookie}` },
       payload: buf,
     });
     const importId = nanoid();
     await app.inject({
       method: 'POST',
-      url: '/api/admin/offers/publish?filename=n.csv',
+      url: '/api/admin/offers/publish?filename=n.csv&term=fall-2026',
       headers: {
         'content-type': 'application/octet-stream',
         cookie: `rp2_sid=${cookie}`,
@@ -1003,7 +1003,7 @@ describe('a money change re-derives status', () => {
 
     const prev = await app.inject({
       method: 'POST',
-      url: '/api/admin/offers/preview?filename=amend.csv',
+      url: '/api/admin/offers/preview?filename=amend.csv&term=fall-2026',
       headers: { 'content-type': 'application/octet-stream', cookie: `rp2_sid=${cookie}` },
       payload: buf,
     });
@@ -1012,7 +1012,7 @@ describe('a money change re-derives status', () => {
 
     const res = await app.inject({
       method: 'POST',
-      url: '/api/admin/offers/publish?filename=amend.csv',
+      url: '/api/admin/offers/publish?filename=amend.csv&term=fall-2026',
       headers: {
         'content-type': 'application/octet-stream',
         cookie: `rp2_sid=${cookie}`,

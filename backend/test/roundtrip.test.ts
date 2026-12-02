@@ -85,7 +85,7 @@ describe('template round trip', () => {
       })
       .run();
 
-    const p = previewImport(buildTemplate('csv'), 'offers.csv');
+    const p = previewImport(buildTemplate('csv', 'fall-2026'), 'offers.csv', 'fall-2026');
     expect(p.errorRows).toEqual([]);
     expect(p.changedRows).toEqual([]);
     expect(p.unchangedCount).toBe(1);
@@ -111,13 +111,14 @@ describe('template round trip', () => {
     const p = previewImport(
       Buffer.from(write(wb2, { type: 'buffer', bookType: 'csv' }) as Uint8Array),
       'offers.csv',
+      'fall-2026',
     );
     expect(p.errorRows[0]!.errors[0]!.code).toBe('unsettable_status');
   });
 
   it('makes no changes when a CSV template is re-uploaded untouched', () => {
     seedThree();
-    const p = previewImport(buildTemplate('csv'), 'offers.csv');
+    const p = previewImport(buildTemplate('csv', 'fall-2026'), 'offers.csv', 'fall-2026');
     expect(p.fatal).toEqual([]);
     expect(p.errorRows).toEqual([]);
     expect(p.changedRows).toEqual([]);
@@ -126,7 +127,7 @@ describe('template round trip', () => {
 
   it('makes no changes when an Excel template is re-uploaded untouched', () => {
     seedThree();
-    const p = previewImport(buildTemplate('xlsx'), 'offers.xlsx');
+    const p = previewImport(buildTemplate('xlsx', 'fall-2026'), 'offers.xlsx', 'fall-2026');
     expect(p.fatal).toEqual([]);
     expect(p.errorRows).toEqual([]);
     expect(p.changedRows).toEqual([]);
@@ -138,13 +139,13 @@ describe('template round trip', () => {
   // re-serializing, which is what SheetJS does to the same cells.
   it('survives a spreadsheet application opening and re-saving the file', () => {
     seedThree();
-    const original = buildTemplate('csv');
+    const original = buildTemplate('csv', 'fall-2026');
     const wb = read(original, { type: 'buffer', cellDates: true, raw: true });
     const resaved = Buffer.from(
       write(wb, { type: 'buffer', bookType: 'csv' }) as Uint8Array,
     );
 
-    const p = previewImport(resaved, 'offers.csv');
+    const p = previewImport(resaved, 'offers.csv', 'fall-2026');
     expect(p.fatal).toEqual([]);
     expect(p.errorRows).toEqual([]);
     expect(p.changedRows).toEqual([]);
@@ -152,7 +153,7 @@ describe('template round trip', () => {
 
   it('detects exactly one change when exactly one cell is edited', () => {
     seedThree();
-    const wb = read(buildTemplate('csv'), { type: 'buffer', cellDates: true, raw: true });
+    const wb = read(buildTemplate('csv', 'fall-2026'), { type: 'buffer', cellDates: true, raw: true });
     const ws = wb.Sheets[wb.SheetNames[0]!]!;
     const rows = utils.sheet_to_json<Record<string, unknown>>(ws, { raw: true, defval: '' });
     rows[1]!.section = 'TOPOLOGY-3';
@@ -162,6 +163,7 @@ describe('template round trip', () => {
     const p = previewImport(
       Buffer.from(write(edited, { type: 'buffer', bookType: 'csv' }) as Uint8Array),
       'offers.csv',
+      'fall-2026',
     );
 
     expect(p.errorRows).toEqual([]);
@@ -173,7 +175,7 @@ describe('template round trip', () => {
 
   it('leaves a deleted column alone rather than clearing it', () => {
     seedThree();
-    const wb = read(buildTemplate('csv'), { type: 'buffer', cellDates: true, raw: true });
+    const wb = read(buildTemplate('csv', 'fall-2026'), { type: 'buffer', cellDates: true, raw: true });
     const ws = wb.Sheets[wb.SheetNames[0]!]!;
     const rows = utils.sheet_to_json<Record<string, unknown>>(ws, { raw: true, defval: '' });
     // Drop notes entirely, the way an admin would by deleting the column.
@@ -187,6 +189,7 @@ describe('template round trip', () => {
     const p = previewImport(
       Buffer.from(write(wb2, { type: 'buffer', bookType: 'csv' }) as Uint8Array),
       'offers.csv',
+      'fall-2026',
     );
 
     expect(p.changedRows).toEqual([]);
@@ -198,7 +201,7 @@ describe('template round trip', () => {
 describe('template instructions', () => {
   it('leads the xlsx with an Instructions sheet, data second', () => {
     seedThree();
-    const wb = read(buildTemplate('xlsx'), { type: 'buffer' });
+    const wb = read(buildTemplate('xlsx', 'fall-2026'), { type: 'buffer' });
     expect(wb.SheetNames[0]).toBe('Instructions');
     expect(wb.SheetNames).toContain('offers');
 
@@ -213,7 +216,7 @@ describe('template instructions', () => {
   // from the columns it describes.
   it('documents every column, and marks which are editable', () => {
     seedThree();
-    const wb = read(buildTemplate('xlsx'), { type: 'buffer' });
+    const wb = read(buildTemplate('xlsx', 'fall-2026'), { type: 'buffer' });
     // Read raw cells rather than sheet_to_csv, which re-quotes commas.
     const rows = utils.sheet_to_json<string[]>(wb.Sheets['Instructions']!, {
       header: 1,
@@ -232,18 +235,18 @@ describe('template instructions', () => {
   it('reads the data sheet by name, not by position', () => {
     seedThree();
     // Would parse the Instructions sheet and find no app_id if it went by [0].
-    const p = previewImport(buildTemplate('xlsx'), 'offers.xlsx');
+    const p = previewImport(buildTemplate('xlsx', 'fall-2026'), 'offers.xlsx', 'fall-2026');
     expect(p.fatal).toEqual([]);
     expect(p.rowCount).toBe(3);
   });
 
   it('puts a help row in the CSV and skips it on import', () => {
     seedThree();
-    const csv = buildTemplate('csv').toString('utf8');
+    const csv = buildTemplate('csv', 'fall-2026').toString('utf8');
     expect(csv).toContain('# DO NOT DELETE THIS ROW');
     expect(csv).toContain('VISIBLE TO THE STUDENT AND PARENT');
 
-    const p = previewImport(buildTemplate('csv'), 'offers.csv');
+    const p = previewImport(buildTemplate('csv', 'fall-2026'), 'offers.csv', 'fall-2026');
     expect(p.fatal).toEqual([]);
     expect(p.errorRows).toEqual([]);
     expect(p.changedRows).toEqual([]);
@@ -254,7 +257,7 @@ describe('template instructions', () => {
 
   it('still skips the help row after the admin sorts the sheet', () => {
     seedThree();
-    const wb = read(buildTemplate('csv'), { type: 'buffer', cellDates: true, raw: true });
+    const wb = read(buildTemplate('csv', 'fall-2026'), { type: 'buffer', cellDates: true, raw: true });
     const rows = utils.sheet_to_json<Record<string, unknown>>(
       wb.Sheets[wb.SheetNames[0]!]!,
       { raw: true, defval: '' },
@@ -267,6 +270,7 @@ describe('template instructions', () => {
     const p = previewImport(
       Buffer.from(write(wb2, { type: 'buffer', bookType: 'csv' }) as Uint8Array),
       'offers.csv',
+      'fall-2026',
     );
     expect(p.errorRows).toEqual([]);
     expect(p.changedRows).toEqual([]);
@@ -275,7 +279,7 @@ describe('template instructions', () => {
 
   it('does not mistake a help row for a duplicate or an unknown id', () => {
     seedThree();
-    const p = previewImport(buildTemplate('csv'), 'offers.csv');
+    const p = previewImport(buildTemplate('csv', 'fall-2026'), 'offers.csv', 'fall-2026');
     const codes = p.errorRows.flatMap((r) => r.errors.map((e) => e.code));
     expect(codes).not.toContain('unknown_app_id');
     expect(codes).not.toContain('duplicate_app_id');

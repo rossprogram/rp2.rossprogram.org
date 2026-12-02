@@ -18,6 +18,7 @@ import {
   surveyFor,
   type SurveyAnswers,
   type SurveyRespondent,
+  SURVEY_TERM_KEY,
 } from '@rp2/shared';
 import { db } from '../db/client.js';
 import { application, guardianLink, offer, surveyResponse, user } from '../db/schema.js';
@@ -147,7 +148,7 @@ export function surveyFamilies(): SurveyFamily[] {
     .from(application)
     .innerJoin(user, eq(user.id, application.applicantUserId))
     .leftJoin(offer, eq(offer.applicationId, application.id))
-    .where(eq(application.status, 'enrolled'))
+    .where(and(eq(application.status, 'enrolled'), eq(application.term, SURVEY_TERM_KEY)))
     .all();
   if (rows.length === 0) return [];
 

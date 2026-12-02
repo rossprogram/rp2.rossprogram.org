@@ -6,7 +6,9 @@
  *   pnpm --filter @rp2/backend export-applications -- --all <out.xlsx>
  *
  * Defaults to `submitted`, `under_review`, `accepted`, `waitlisted`.
- * `--all` includes drafts too.
+ * `--all` includes drafts too. `--term=winter-2027` limits to one term;
+ * without it every term is exported, and the `term` column (appended last so
+ * existing spreadsheets keep their layout) says which row is which.
  *
  * Columns:
  *   app_id, status, submitted_at (UTC), guardian_submitted_at (UTC),
@@ -15,9 +17,9 @@
  *   plus availability (compact string) and files (kind:filename;...).
  */
 
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { writeFile, utils } from 'xlsx';
-import { QUESTIONS, type Question } from '@rp2/shared';
+import { QUESTIONS, isTermKey, type Question, type TermKey } from '@rp2/shared';
 import { db } from '../db/client.js';
 import {
   application,
@@ -37,7 +39,7 @@ const DEFAULT_STATUSES = [
 ] as const;
 
 function usage(): never {
-  console.error('usage: export-applications [--all] <out.xlsx>');
+  console.error('usage: export-applications [--all] [--term=<term-key>] <out.xlsx>');
   process.exit(2);
 }
 
@@ -103,9 +105,14 @@ function main(): void {
   const args = process.argv.slice(2);
   let includeAll = false;
   let out: string | undefined;
+  let term: TermKey | undefined;
   for (const arg of args) {
     if (arg === '--all') includeAll = true;
-    else if (arg.startsWith('-')) usage();
+    else if (arg.startsWith('--term=')) {
+      const v = arg.slice('--term='.length);
+      if (!isTermKey(v)) usage();
+      term = v;
+    } else if (arg.startsWith('-')) usage();
     else out = arg;
   }
   if (!out) usage();
@@ -126,6 +133,7 @@ function main(): void {
   const apps = db
     .select({
       id: application.id,
+      term: application.term,
       applicantUserId: application.applicantUserId,
       status: application.status,
       createdAt: application.createdAt,
@@ -136,7 +144,12 @@ function main(): void {
     })
     .from(application)
     .innerJoin(user, eq(user.id, application.applicantUserId))
-    .where(inArray(application.status, [...statuses]))
+    .where(
+      and(
+        inArray(application.status, [...statuses]),
+        term ? eq(application.term, term) : undefined,
+      ),
+    )
     .all();
 
   if (apps.length === 0) {
@@ -226,6 +239,7 @@ function main(): void {
     row['course_preferences_pretty'] = formatCoursePrefs(courseRows);
     row['files'] = formatFiles(fileRows);
     row['file_storage_keys'] = fileRows.map((f) => `${f.kind}:${f.storageKey}`).join(' | ');
+    row['term'] = app.term;
 
     rows.push(row);
   }
@@ -244,6 +258,9 @@ function main(): void {
     'course_preferences_pretty',
     'files',
     'file_storage_keys',
+    // New columns go after this point, never before: the review and
+    // placement spreadsheets are built on the layout above.
+    'term',
   ];
 
   const worksheet = utils.json_to_sheet(rows, { header });

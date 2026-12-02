@@ -9,6 +9,7 @@
 
 import { createHash } from 'node:crypto';
 import { and, desc, eq, inArray } from 'drizzle-orm';
+import { offerApplication } from '../db/queries/applications.js';
 import { nanoid } from 'nanoid';
 import {
   AGREEMENTS,
@@ -17,6 +18,7 @@ import {
   type AgreementDocument,
   type AgreementKey,
   type SignerKind,
+  CURRENT_TERM_KEY,
 } from '@rp2/shared';
 import { db } from '../db/client.js';
 import {
@@ -315,7 +317,7 @@ export function outstandingFamilies(): OutstandingFamily[] {
     })
     .from(application)
     .innerJoin(user, eq(user.id, application.applicantUserId))
-    .where(eq(application.status, 'enrolled'))
+    .where(and(eq(application.status, 'enrolled'), eq(application.term, CURRENT_TERM_KEY)))
     .all();
   if (rows.length === 0) return [];
 
@@ -366,14 +368,13 @@ export function outstandingFamilies(): OutstandingFamily[] {
   return out;
 }
 
-/** Resolve the application a signed-in student owns, if any. */
+/**
+ * The application a signed-in student's agreements (and Discord link) are
+ * about: the one holding their most recent live offer. See offerApplication()
+ * for why this is not simply CURRENT_TERM_KEY.
+ */
 export function applicationIdForApplicant(userId: string): string | null {
-  const row = db
-    .select({ id: application.id })
-    .from(application)
-    .where(eq(application.applicantUserId, userId))
-    .get();
-  return row?.id ?? null;
+  return offerApplication(userId)?.id ?? null;
 }
 
 /** True when this guardian is linked to this application. */
@@ -567,7 +568,7 @@ export function suspectSignatures(): SuspectSignature[] {
     })
     .from(application)
     .innerJoin(user, eq(user.id, application.applicantUserId))
-    .where(eq(application.status, 'enrolled'))
+    .where(and(eq(application.status, 'enrolled'), eq(application.term, CURRENT_TERM_KEY)))
     .all();
   if (apps.length === 0) return [];
 

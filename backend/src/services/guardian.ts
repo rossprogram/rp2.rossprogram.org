@@ -14,8 +14,8 @@ import {
   canonicalRoleForEmail,
   requestApplicantInvite,
 } from '../auth/magic-link.js';
-import { getOrCreateApplication } from './applications.js';
-import type { ApplicationStatus } from '@rp2/shared';
+import { getOrCreateApplicationForTerm } from './applications.js';
+import { APPLICATION_TERM_KEY, termIndex, type ApplicationStatus } from '@rp2/shared';
 
 function nowSeconds(): number {
   return Math.floor(Date.now() / 1000);
@@ -23,6 +23,8 @@ function nowSeconds(): number {
 
 export type GuardianApplicantSummary = {
   applicationId: string;
+  /** A child who applied in two terms appears once per application. */
+  term: string;
   applicantName: string;
   applicantEmail: string;
   status: ApplicationStatus;
@@ -39,6 +41,7 @@ export function listLinkedApplicants(
   const rows = db
     .select({
       appId: application.id,
+      term: application.term,
       applicantEmail: user.email,
       status: application.status,
       guardianSubmittedAt: application.guardianSubmittedAt,
@@ -47,9 +50,13 @@ export function listLinkedApplicants(
     .innerJoin(user, eq(user.id, guardianLink.applicantUserId))
     .innerJoin(application, eq(application.applicantUserId, guardianLink.applicantUserId))
     .where(eq(guardianLink.guardianUserId, guardianUserId))
-    .all();
+    .all()
+    // Most recent term first: the application a parent has to act on.
+    .sort((a, b) => termIndex(b.term) - termIndex(a.term));
 
-  return rows.map((r) => hydrateSummary(r.appId, r.applicantEmail, r.status, r.guardianSubmittedAt));
+  return rows.map((r) =>
+    hydrateSummary(r.appId, r.term, r.applicantEmail, r.status, r.guardianSubmittedAt),
+  );
 }
 
 export function getGuardianApplicantView(
@@ -72,6 +79,7 @@ export function getGuardianApplicantView(
   const row = db
     .select({
       appId: application.id,
+      term: application.term,
       applicantUserId: application.applicantUserId,
       status: application.status,
       guardianSubmittedAt: application.guardianSubmittedAt,
@@ -86,11 +94,12 @@ export function getGuardianApplicantView(
     .where(eq(user.id, row.applicantUserId))
     .get();
   if (!applicant) return null;
-  return hydrateSummary(row.appId, applicant.email, row.status, row.guardianSubmittedAt);
+  return hydrateSummary(row.appId, row.term, applicant.email, row.status, row.guardianSubmittedAt);
 }
 
 function hydrateSummary(
   applicationId: string,
+  term: string,
   applicantEmail: string,
   status: ApplicationStatus,
   guardianSubmittedAt: number | null,
@@ -122,6 +131,7 @@ function hydrateSummary(
 
   return {
     applicationId,
+    term,
     applicantName: applicantName ?? '',
     applicantEmail,
     status,
@@ -329,13 +339,16 @@ export async function inviteApplicant(
       })
       .run();
     // Materialize the applicant's row so the parent sees them on their
-    // portal before the student ever signs in. getOrCreateApplication
-    // also creates the applicant_profile row.
-    getOrCreateApplication(applicantUserId);
+    // portal before the student ever signs in. This also creates the
+    // applicant_profile row.
+    getOrCreateApplicationForTerm(applicantUserId, APPLICATION_TERM_KEY);
     return { ok: true, applicantUserId, alreadyLinked: false };
   }
 
   // Idempotent re-invite: refresh invitedAt so the applicant sees the new mail.
+  // Inviting is how a parent starts an application, so a child who applied
+  // in an earlier term gets one for this term too.
+  getOrCreateApplicationForTerm(applicantUserId, APPLICATION_TERM_KEY);
   db.update(guardianLink)
     .set({ invitedAt: now, relationship: input.relationship })
     .where(eq(guardianLink.id, existingLink.id))
@@ -368,6 +381,7 @@ function readGuardianName(guardianUserId: string): string {
 
 export function getGuardianStatusForApplicant(
   applicantUserId: string,
+  applicationId: string,
 ): {
   hasLink: boolean;
   guardianEmail: string | null;
@@ -398,7 +412,7 @@ export function getGuardianStatusForApplicant(
   const app = db
     .select({ id: application.id, guardianSubmittedAt: application.guardianSubmittedAt })
     .from(application)
-    .where(eq(application.applicantUserId, applicantUserId))
+    .where(eq(application.id, applicationId))
     .get();
 
   return {

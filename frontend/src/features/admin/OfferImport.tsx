@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { APPLICATION_TERM_KEY, TERMS, type TermKey } from '@rp2/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ApiError,
@@ -29,11 +30,14 @@ export function OfferImport() {
   const [notified, setNotified] = useState<NotifyResult | null>(null);
   // Generated once per preview, so a double-clicked Publish is a no-op.
   const [importId, setImportId] = useState<string>('');
+  // One sheet is one term. Changing it discards any file in progress, since
+  // the preview was checked against the other term's applications.
+  const [term, setTerm] = useState<TermKey>(APPLICATION_TERM_KEY);
 
   const imports = useQuery({ queryKey: ['admin', 'imports'], queryFn: fetchImports });
 
   const previewMut = useMutation({
-    mutationFn: (f: File) => previewOfferImport(f),
+    mutationFn: (f: File) => previewOfferImport(f, term),
     onSuccess: (p) => {
       setPreview(p);
       setPublished(null);
@@ -43,7 +47,7 @@ export function OfferImport() {
   });
 
   const publishMut = useMutation({
-    mutationFn: () => publishOfferImport(file!, importId, preview!.fileHash),
+    mutationFn: () => publishOfferImport(file!, importId, preview!.fileHash, term),
     onSuccess: (r) => {
       setPublished(r);
       void qc.invalidateQueries({ queryKey: ['admin'] });
@@ -73,6 +77,31 @@ export function OfferImport() {
   return (
     <section>
       <div className="rule-b pb-6 mb-6">
+        <label className="flex items-baseline gap-3">
+          <span className="smallcaps text-muted">Term</span>
+          <select
+            className="field-input w-auto"
+            value={term}
+            onChange={(e) => {
+              setTerm(e.target.value as TermKey);
+              choose(null);
+              if (fileRef.current) fileRef.current.value = '';
+            }}
+          >
+            {TERMS.map((t) => (
+              <option key={t.key} value={t.key}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="text-sm text-muted mt-2">
+          The template, the preview and the publish all cover this term&rsquo;s
+          applications only.
+        </p>
+      </div>
+
+      <div className="rule-b pb-6 mb-6">
         <p className="smallcaps text-muted mb-3">1 &middot; Download</p>
         <p className="text-sm text-muted mb-4">
           The template comes prefilled with everyone&rsquo;s current values, so
@@ -80,10 +109,10 @@ export function OfferImport() {
           Edit only the cells you mean to change.
         </p>
         <div className="flex flex-wrap items-center gap-4">
-          <a className="btn btn-primary no-underline" href={offerTemplateUrl('xlsx')}>
+          <a className="btn btn-primary no-underline" href={offerTemplateUrl('xlsx', term)}>
             Download Excel
           </a>
-          <a className="btn btn-ghost no-underline" href={offerTemplateUrl('csv')}>
+          <a className="btn btn-ghost no-underline" href={offerTemplateUrl('csv', term)}>
             Download CSV
           </a>
         </div>

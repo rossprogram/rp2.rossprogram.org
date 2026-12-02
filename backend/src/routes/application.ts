@@ -1,13 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { APPLICATIONS_OPEN, UpsertResponsesBody } from '@rp2/shared';
+import { UpsertResponsesBody } from '@rp2/shared';
 import { requireAuth } from '../auth/session.js';
 import {
   ApplicationLocked,
   ApplicationsClosed,
   GuardianEmailLocked,
-  getOrCreateApplication,
+  isDraftFrozen,
   loadApplicationView,
+  resolveApplicantApplication,
   submitApplication,
   upsertResponses,
 } from '../services/applications.js';
@@ -21,7 +22,7 @@ import { getGuardianStatusForApplicant } from '../services/guardian.js';
 import { requestGuardianInvite } from '../auth/magic-link.js';
 import { db } from '../db/client.js';
 import { and, eq, isNull } from 'drizzle-orm';
-import { application, applicationResponse, guardianLink, user } from '../db/schema.js';
+import { applicationResponse, guardianLink, user } from '../db/schema.js';
 import { getObject } from '../integrations/storage/index.js';
 
 const RegisterFileBody = z.object({
@@ -38,7 +39,7 @@ export async function registerApplicationRoutes(app: FastifyInstance): Promise<v
     { preHandler: requireAuth() },
     async (req) => {
       const view = loadApplicationView(req.currentUser!.id);
-      const guardian = getGuardianStatusForApplicant(req.currentUser!.id);
+      const guardian = getGuardianStatusForApplicant(req.currentUser!.id, view.id);
       return { ...view, guardian };
     },
   );
@@ -60,13 +61,13 @@ export async function registerApplicationRoutes(app: FastifyInstance): Promise<v
       const guardian = db.select().from(user).where(eq(user.id, link.guardianUserId)).get();
       if (!guardian) return reply.code(404).send({ error: 'no_guardian' });
 
+      const appRow = resolveApplicantApplication(userId);
       const nameRow = db
         .select({ value: applicationResponse.value })
         .from(applicationResponse)
-        .innerJoin(application, eq(application.id, applicationResponse.applicationId))
         .where(
           and(
-            eq(application.applicantUserId, userId),
+            eq(applicationResponse.applicationId, appRow.id),
             eq(applicationResponse.questionKey, 'student_legal_name'),
           ),
         )
@@ -139,7 +140,7 @@ export async function registerApplicationRoutes(app: FastifyInstance): Promise<v
     '/api/application/me/files',
     { preHandler: requireAuth() },
     async (req) => {
-      const appRow = getOrCreateApplication(req.currentUser!.id);
+      const appRow = resolveApplicantApplication(req.currentUser!.id);
       return { files: listFiles(appRow.id) };
     },
   );
@@ -152,11 +153,11 @@ export async function registerApplicationRoutes(app: FastifyInstance): Promise<v
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid_body' });
       }
-      const appRow = getOrCreateApplication(req.currentUser!.id);
+      const appRow = resolveApplicantApplication(req.currentUser!.id);
       if (appRow.status !== 'draft') {
         return reply.code(409).send({ error: 'application_locked', status: appRow.status });
       }
-      if (!APPLICATIONS_OPEN) {
+      if (isDraftFrozen(appRow)) {
         return reply.code(409).send({ error: 'applications_closed' });
       }
       const row = await registerFile({
@@ -177,11 +178,11 @@ export async function registerApplicationRoutes(app: FastifyInstance): Promise<v
     { preHandler: requireAuth() },
     async (req, reply) => {
       const { id } = req.params as { id: string };
-      const appRow = getOrCreateApplication(req.currentUser!.id);
+      const appRow = resolveApplicantApplication(req.currentUser!.id);
       if (appRow.status !== 'draft') {
         return reply.code(409).send({ error: 'application_locked', status: appRow.status });
       }
-      if (!APPLICATIONS_OPEN) {
+      if (isDraftFrozen(appRow)) {
         return reply.code(409).send({ error: 'applications_closed' });
       }
       const ok = await deleteFile(appRow.id, id);
@@ -195,7 +196,7 @@ export async function registerApplicationRoutes(app: FastifyInstance): Promise<v
     { preHandler: requireAuth() },
     async (req, reply) => {
       const { id } = req.params as { id: string };
-      const appRow = getOrCreateApplication(req.currentUser!.id);
+      const appRow = resolveApplicantApplication(req.currentUser!.id);
       const file = getFile(appRow.id, id);
       if (!file) return reply.code(404).send({ error: 'not_found' });
       const body = await getObject(file.storageKey);

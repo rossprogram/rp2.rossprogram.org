@@ -19,7 +19,7 @@
  *   pnpm --filter @rp2/backend backfill-sections -- --apply
  */
 
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import {
   PROGRAM_TIMEZONE,
@@ -30,6 +30,7 @@ import {
   resolveSectionTime,
   type SessionKind,
   type StudentSchedule,
+  CURRENT_TERM_KEY,
 } from '@rp2/shared';
 import { db } from '../db/client.js';
 import {
@@ -68,7 +69,7 @@ function loadRows(): Row[] {
     })
     .from(application)
     .innerJoin(offer, eq(offer.applicationId, application.id))
-    .where(eq(application.status, 'enrolled'))
+    .where(and(eq(application.status, 'enrolled'), eq(application.term, CURRENT_TERM_KEY)))
     .all();
 
   const zones = new Map<string, string>();

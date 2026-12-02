@@ -120,6 +120,10 @@ export const application = sqliteTable(
     })
       .notNull()
       .default('draft'),
+    // Which term this application is for (a TermKey from shared/terms.ts).
+    // The default backfills every row that predates the column, all of which
+    // were Fall 2026 applications.
+    term: text('term').notNull().default('fall-2026'),
     createdAt: integer('created_at').notNull().default(nowSql),
     updatedAt: integer('updated_at').notNull().default(nowSql),
     submittedAt: integer('submitted_at'),
@@ -129,8 +133,13 @@ export const application = sqliteTable(
     decisionNotes: text('decision_notes'),
   },
   (t) => ({
-    // One draft/active application per applicant. Prevents concurrent-tab races.
-    applicantUnique: uniqueIndex('application_applicant_idx').on(t.applicantUserId),
+    // One application per applicant per term. Prevents concurrent-tab races,
+    // and is what "a second attempt opens the existing one" rests on. Never
+    // look an application up by applicant alone: see db/queries/applications.ts.
+    applicantTermUnique: uniqueIndex('application_applicant_term_idx').on(
+      t.applicantUserId,
+      t.term,
+    ),
     statusIdx: index('application_status_idx').on(t.status),
   }),
 );

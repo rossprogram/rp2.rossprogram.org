@@ -14,8 +14,12 @@
  */
 
 import { z } from 'zod';
+import type { TermKey } from './terms.js';
 
 export const SURVEY_ROUND = 'fall2026-midterm';
+
+/** The term whose enrolled students SURVEY_ROUND asks. */
+export const SURVEY_TERM_KEY: TermKey = 'fall-2026';
 
 export const SURVEY_RESPONDENTS = ['student', 'guardian'] as const;
 export type SurveyRespondent = (typeof SURVEY_RESPONDENTS)[number];

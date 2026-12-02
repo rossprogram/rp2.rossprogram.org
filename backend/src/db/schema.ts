@@ -231,6 +231,13 @@ export const applicationFile = sqliteTable(
     uploadedByUserId: text('uploaded_by_user_id').references(() => user.id, {
       onDelete: 'restrict',
     }),
+    // Set when a guardian reused a financial-aid document from an earlier
+    // application instead of uploading it again. The row points at the SAME
+    // storage object as its source, so deleting either row must not delete
+    // the object while the other still needs it (see uploads.deleteFile).
+    // Not a foreign key: the source row may be deleted later, and this one
+    // should outlive it.
+    reusedFromFileId: text('reused_from_file_id'),
     uploadedAt: integer('uploaded_at').notNull().default(nowSql),
   },
   (t) => ({

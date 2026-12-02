@@ -1,0 +1,1 @@
+ALTER TABLE `application_file` ADD `reused_from_file_id` text;

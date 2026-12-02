@@ -13,9 +13,12 @@ import {
   guardianRegisterFile,
   guardianSignUpload,
   patchGuardianTasks,
+  reuseAidDocs,
   uploadFileWithProgress,
   type ApplicationFile,
+  type ReusableAidDocs,
 } from '../api/client';
+import { termLabel } from '@rp2/shared';
 import { OfferPanel } from '../features/offer/OfferPanel';
 import { GuardianAgreements } from '../features/agreements/GuardianAgreements';
 
@@ -130,6 +133,7 @@ function GuardianApplicantPage() {
             appId={appId}
             initialLevel={applicant.aidLevel}
             files={files}
+            reusable={q.data?.reusableAidDocs ?? []}
             disabled={locked}
             onChanged={() => qc.invalidateQueries({ queryKey: ['parent', 'applicant', appId] })}
           />
@@ -247,12 +251,14 @@ function AidBlock({
   appId,
   initialLevel,
   files,
+  reusable,
   disabled,
   onChanged,
 }: {
   appId: string;
   initialLevel: string | null;
   files: ApplicationFile[];
+  reusable: ReusableAidDocs;
   disabled: boolean;
   onChanged: () => void;
 }) {
@@ -270,6 +276,12 @@ function AidBlock({
   });
 
   const needsDocs = level === 'partial' || level === 'full';
+
+  const reuseMut = useMutation({
+    mutationFn: (sourceApplicationId: string) => reuseAidDocs(appId, sourceApplicationId),
+    onSuccess: onChanged,
+    onError: () => setError('Those documents could not be attached. Please try again.'),
+  });
 
   return (
     <section className="mb-10">
@@ -298,6 +310,29 @@ function AidBlock({
           </label>
         ))}
       </div>
+
+      {needsDocs &&
+        reusable.map((g) => (
+          <div
+            key={g.sourceApplicationId}
+            className="mb-6 border-l-4 border-accent bg-accent-soft/50 px-4 py-3"
+          >
+            <p className="mb-2 text-ink">
+              You already uploaded{' '}
+              {g.files.length === 1 ? 'a document' : `${g.files.length} documents`} for{' '}
+              {termLabel(g.term)} ({g.files.map((f) => f.filename).join(', ')}). You
+              don&rsquo;t need to upload {g.files.length === 1 ? 'it' : 'them'} again.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={disabled || reuseMut.isPending}
+              onClick={() => reuseMut.mutate(g.sourceApplicationId)}
+            >
+              Use {g.files.length === 1 ? 'this document' : 'these documents'} for this application
+            </button>
+          </div>
+        ))}
 
       {needsDocs && (
         <GuardianFileUpload

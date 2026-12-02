@@ -294,8 +294,15 @@ Done (server + UI, checked in a browser as a returning student):
 - Added the missing `error` colour to the Tailwind theme: `text-error` was
   used in admin pages but never defined, so errors rendered in plain ink.
 
+- Financial-aid documents: the guardian is offered the aid documents they
+  uploaded for an earlier application (or a sibling's) and can attach them
+  with one click instead of re-uploading (`application_file.reused_from_file_id`,
+  migration 0015). Only documents that guardian uploaded are offered.
+  Deleting a file now removes its storage object only when no other
+  application still references it — before, deleting a reused copy would
+  have destroyed the fall original. (Banner not yet checked in a browser.)
+
 Remaining in step 3:
-- Financial-aid document reuse on the guardian side.
 - Locking at submit (open question: guardian-email exception).
 - DOB isn't shown for confirmation (it lives on the account, collected at
   first sign-in, and there's no edit path).

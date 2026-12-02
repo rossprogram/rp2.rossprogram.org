@@ -144,10 +144,29 @@ export function fetchMyLinkedApplicants(): Promise<{
   return api.get('/api/parent/me');
 }
 
-export function fetchGuardianApplicantView(
-  appId: string,
-): Promise<{ applicant: GuardianApplicantSummary; files: ApplicationFile[] }> {
+/** Aid documents this guardian uploaded to another application, by source. */
+export type ReusableAidDocs = {
+  sourceApplicationId: string;
+  term: string;
+  files: { id: string; filename: string }[];
+}[];
+
+export function fetchGuardianApplicantView(appId: string): Promise<{
+  applicant: GuardianApplicantSummary;
+  files: ApplicationFile[];
+  reusableAidDocs: ReusableAidDocs;
+}> {
   return api.get(`/api/parent/applicant/${encodeURIComponent(appId)}`);
+}
+
+/** Attach earlier aid documents to this application instead of re-uploading. */
+export function reuseAidDocs(
+  appId: string,
+  sourceApplicationId: string,
+): Promise<{ attached: number }> {
+  return api.post(`/api/parent/applicant/${encodeURIComponent(appId)}/aid-docs/reuse`, {
+    sourceApplicationId,
+  });
 }
 
 export function patchGuardianTasks(

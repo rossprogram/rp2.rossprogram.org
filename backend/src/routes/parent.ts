@@ -8,6 +8,8 @@ import {
   inviteApplicant,
   listLinkedApplicants,
   patchGuardianTasks,
+  reusableAidDocs,
+  reuseAidDocs,
 } from '../services/guardian.js';
 import {
   deleteFile,
@@ -38,6 +40,8 @@ const SignBody = z.object({
   contentType: z.string().min(1).max(200),
   size: z.number().int().positive(),
 });
+
+const ReuseBody = z.object({ sourceApplicationId: z.string().min(1).max(64) });
 
 const InviteApplicantBody = z.object({
   applicantEmail: z.string().email().max(320),
@@ -99,7 +103,11 @@ export async function registerParentRoutes(app: FastifyInstance): Promise<void> 
       const view = getGuardianApplicantView(req.currentUser!.id, appId);
       if (!view) return reply.code(404).send({ error: 'not_found' });
       const files = listFiles(appId).filter((f) => f.kind === 'aid_doc');
-      return { applicant: view, files };
+      return {
+        applicant: view,
+        files,
+        reusableAidDocs: reusableAidDocs(req.currentUser!.id, appId),
+      };
     },
   );
 
@@ -179,6 +187,24 @@ export async function registerParentRoutes(app: FastifyInstance): Promise<void> 
         uploadedByUserId: req.currentUser!.id,
       });
       return { file: row };
+    },
+  );
+
+  // Attach aid documents this guardian already uploaded for another
+  // application, instead of uploading them again.
+  app.post(
+    '/api/parent/applicant/:appId/aid-docs/reuse',
+    { preHandler: requireAuth('guardian') },
+    async (req, reply) => {
+      const parsed = ReuseBody.safeParse(req.body);
+      if (!parsed.success) return reply.code(400).send({ error: 'invalid_body' });
+      const { appId } = req.params as { appId: string };
+      const result = reuseAidDocs(req.currentUser!.id, appId, parsed.data.sourceApplicationId);
+      if (!result.ok) {
+        const code = result.reason === 'not_linked' || result.reason === 'nothing_to_reuse' ? 404 : 409;
+        return reply.code(code).send({ error: result.reason });
+      }
+      return { attached: result.attached };
     },
   );
 

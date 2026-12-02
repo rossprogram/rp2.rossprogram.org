@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import {
   application,
@@ -416,4 +416,105 @@ export function getGuardianStatusForApplicant(
     taskComplete: app?.guardianSubmittedAt != null,
     emailLocked: guardianHasStarted(applicationId),
   };
+}
+
+/* ==================== reusing financial-aid documents ==================== */
+
+export type ReusableAidDocs = {
+  sourceApplicationId: string;
+  term: string;
+  files: { id: string; filename: string }[];
+}[];
+
+/**
+ * Aid documents this guardian uploaded to OTHER applications (an earlier
+ * term, or a sibling's) that are not already on this one. Only documents the
+ * guardian uploaded themselves: tax records never cross between families.
+ */
+export function reusableAidDocs(guardianUserId: string, applicationId: string): ReusableAidDocs {
+  const here = new Set(
+    db
+      .select({ key: applicationFile.storageKey })
+      .from(applicationFile)
+      .where(eq(applicationFile.applicationId, applicationId))
+      .all()
+      .map((r) => r.key),
+  );
+  const rows = db
+    .select({
+      id: applicationFile.id,
+      filename: applicationFile.filename,
+      storageKey: applicationFile.storageKey,
+      applicationId: applicationFile.applicationId,
+      term: application.term,
+    })
+    .from(applicationFile)
+    .innerJoin(application, eq(application.id, applicationFile.applicationId))
+    .where(
+      and(
+        eq(applicationFile.kind, 'aid_doc'),
+        eq(applicationFile.uploadedByUserId, guardianUserId),
+        ne(applicationFile.applicationId, applicationId),
+      ),
+    )
+    .all()
+    .filter((r) => !here.has(r.storageKey));
+
+  const groups = new Map<string, ReusableAidDocs[number]>();
+  for (const r of rows) {
+    const g = groups.get(r.applicationId) ?? { sourceApplicationId: r.applicationId, term: r.term, files: [] };
+    g.files.push({ id: r.id, filename: r.filename });
+    groups.set(r.applicationId, g);
+  }
+  return [...groups.values()].sort((a, b) => termIndex(b.term) - termIndex(a.term));
+}
+
+export type ReuseAidDocsError = 'not_linked' | 'app_locked' | 'nothing_to_reuse';
+
+/**
+ * Attach the guardian's aid documents from `sourceApplicationId` to this
+ * application. The new rows point at the same storage objects; nothing is
+ * copied in storage. Idempotent: a document already attached is skipped.
+ */
+export function reuseAidDocs(
+  guardianUserId: string,
+  applicationId: string,
+  sourceApplicationId: string,
+): { ok: true; attached: number } | { ok: false; reason: ReuseAidDocsError } {
+  const view = getGuardianApplicantView(guardianUserId, applicationId);
+  if (!view) return { ok: false, reason: 'not_linked' };
+  if (view.status !== 'draft' && view.status !== 'awaiting_guardian') {
+    return { ok: false, reason: 'app_locked' };
+  }
+  const group = reusableAidDocs(guardianUserId, applicationId).find(
+    (g) => g.sourceApplicationId === sourceApplicationId,
+  );
+  if (!group) return { ok: false, reason: 'nothing_to_reuse' };
+
+  const sources = db
+    .select()
+    .from(applicationFile)
+    .where(inArray(applicationFile.id, group.files.map((f) => f.id)))
+    .all();
+  const now = nowSeconds();
+  db.transaction(() => {
+    for (const f of sources) {
+      db.insert(applicationFile)
+        .values({
+          id: nanoid(),
+          applicationId,
+          kind: 'aid_doc',
+          storageKey: f.storageKey,
+          filename: f.filename,
+          contentType: f.contentType,
+          size: f.size,
+          uploadedByUserId: guardianUserId,
+          reusedFromFileId: f.id,
+          uploadedAt: now,
+        })
+        .run();
+    }
+    db.update(application).set({ updatedAt: now }).where(eq(application.id, applicationId)).run();
+  });
+  return { ok: true, attached: sources.length };
 }

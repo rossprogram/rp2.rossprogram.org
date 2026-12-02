@@ -163,8 +163,15 @@ export async function deleteFile(
     )
     .get();
   if (!row) return false;
-  await deleteObject(row.storageKey);
   db.delete(applicationFile).where(eq(applicationFile.id, fileId)).run();
+  // A reused aid document shares its storage object with the application it
+  // came from. Remove the object only once no row anywhere still uses it.
+  const stillUsed = db
+    .select({ id: applicationFile.id })
+    .from(applicationFile)
+    .where(eq(applicationFile.storageKey, row.storageKey))
+    .get();
+  if (!stillUsed) await deleteObject(row.storageKey);
   return true;
 }
 

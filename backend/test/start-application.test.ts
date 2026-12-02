@@ -19,6 +19,13 @@ vi.mock('../src/integrations/email/ses.js', () => ({
     sentEmails.push({ to: p.to, subject: p.subject });
   }),
 }));
+const deletedObjects: string[] = [];
+vi.mock('../src/integrations/storage/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/integrations/storage/index.js')>()),
+  deleteObject: vi.fn(async (key: string) => {
+    deletedObjects.push(key);
+  }),
+}));
 vi.mock('@rp2/shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@rp2/shared')>()),
   APPLICATIONS_OPEN: true,
@@ -31,6 +38,7 @@ const { build } = await import('../src/server.js');
 const { authorizeOfferActor } = await import('../src/services/offers.js');
 const { inviteApplicant } = await import('../src/services/guardian.js');
 const { startApplication } = await import('../src/services/applications.js');
+const { deleteFile } = await import('../src/services/uploads.js');
 
 type App = Awaited<ReturnType<typeof build>>;
 let app: App;
@@ -508,5 +516,115 @@ describe('the winter form', () => {
     const res = await call(s.studentId, 'POST', '/api/application/me/submit');
     expect(res.statusCode).toBe(200);
     expect(res.json().status).toBe('awaiting_guardian');
+  });
+});
+
+describe('reusing financial-aid documents', () => {
+  function aidDoc(applicationId: string, uploadedByUserId: string, storageKey: string) {
+    const id = nanoid();
+    db.insert(schema.applicationFile)
+      .values({
+        id,
+        applicationId,
+        kind: 'aid_doc',
+        storageKey,
+        filename: '1040.pdf',
+        contentType: 'application/pdf',
+        size: 10,
+        uploadedByUserId,
+      })
+      .run();
+    return id;
+  }
+
+  function aidDocsOn(applicationId: string) {
+    return db
+      .select()
+      .from(schema.applicationFile)
+      .where(eq(schema.applicationFile.applicationId, applicationId))
+      .all();
+  }
+
+  async function started() {
+    const s = seed('enrolled');
+    const fallDocId = aidDoc(s.fallId, s.guardianId, 'uploads/tax-2025.pdf');
+    const winter = await startApplication(s.studentId);
+    return { ...s, winterId: winter.id, fallDocId };
+  }
+
+  beforeEach(() => {
+    deletedObjects.length = 0;
+  });
+
+  it("offers the guardian their fall documents on the winter application", async () => {
+    const s = await started();
+    const res = await call(s.guardianId, 'GET', `/api/parent/applicant/${s.winterId}`);
+    expect(res.json().reusableAidDocs).toEqual([
+      { sourceApplicationId: s.fallId, term: 'fall-2026', files: [{ id: s.fallDocId, filename: '1040.pdf' }] },
+    ]);
+  });
+
+  it('attaches them without uploading, recording where each came from, once', async () => {
+    const s = await started();
+    const res = await call(s.guardianId, 'POST', `/api/parent/applicant/${s.winterId}/aid-docs/reuse`, {
+      sourceApplicationId: s.fallId,
+    });
+    expect(res.json()).toEqual({ attached: 1 });
+    const [copy] = aidDocsOn(s.winterId);
+    expect(copy).toMatchObject({
+      kind: 'aid_doc',
+      storageKey: 'uploads/tax-2025.pdf',
+      reusedFromFileId: s.fallDocId,
+      uploadedByUserId: s.guardianId,
+    });
+
+    // Already attached: nothing left to offer, and a repeat does nothing.
+    const again = await call(s.guardianId, 'POST', `/api/parent/applicant/${s.winterId}/aid-docs/reuse`, {
+      sourceApplicationId: s.fallId,
+    });
+    expect(again.statusCode).toBe(404);
+    expect(aidDocsOn(s.winterId)).toHaveLength(1);
+  });
+
+  it('counts reused documents towards the guardian completing their part', async () => {
+    const s = await started();
+    answer(s.winterId, 'aid_level', 'partial');
+    answer(s.winterId, 'guardian_signature', 'Anne Byron');
+    let view = (await call(s.guardianId, 'GET', `/api/parent/applicant/${s.winterId}`)).json();
+    expect(view.applicant.taskComplete).toBe(false);
+    await call(s.guardianId, 'POST', `/api/parent/applicant/${s.winterId}/aid-docs/reuse`, {
+      sourceApplicationId: s.fallId,
+    });
+    view = (await call(s.guardianId, 'GET', `/api/parent/applicant/${s.winterId}`)).json();
+    expect(view.applicant.taskComplete).toBe(true);
+  });
+
+  it("never offers another guardian's documents", async () => {
+    const s = await started();
+    await call(s.studentId, 'PATCH', '/api/application/me/responses', {
+      responses: { guardian_email: 'other@example.com' },
+    });
+    const other = db.select().from(schema.user).where(eq(schema.user.email, 'other@example.com')).get()!;
+    db.insert(schema.userRole).values({ userId: other.id, role: 'guardian', grantedAt: now() }).run();
+    const res = await call(other.id, 'GET', `/api/parent/applicant/${s.winterId}`);
+    expect(res.json().reusableAidDocs).toEqual([]);
+    const steal = await call(other.id, 'POST', `/api/parent/applicant/${s.winterId}/aid-docs/reuse`, {
+      sourceApplicationId: s.fallId,
+    });
+    expect(steal.statusCode).toBe(404);
+  });
+
+  it('keeps the shared file when the reused copy is removed, and deletes it with the last copy', async () => {
+    const s = await started();
+    await call(s.guardianId, 'POST', `/api/parent/applicant/${s.winterId}/aid-docs/reuse`, {
+      sourceApplicationId: s.fallId,
+    });
+    const [copy] = aidDocsOn(s.winterId);
+    expect(await deleteFile(s.winterId, copy!.id)).toBe(true);
+    expect(deletedObjects).toEqual([]);
+    expect(aidDocsOn(s.fallId)).toHaveLength(1);
+
+    expect(await deleteFile(s.fallId, s.fallDocId)).toBe(true);
+    expect(deletedObjects).toEqual(['uploads/tax-2025.pdf']);
   });
 });

@@ -5,12 +5,12 @@ import { db } from '../db/client.js';
 import {
   application,
   applicationResponse,
-  guardianLink,
   offer,
   payment,
   stripeEvent,
   user,
 } from '../db/schema.js';
+import { guardianForApplication } from '../db/queries/guardians.js';
 import { createCheckoutSession, paymentsEnabled } from '../integrations/stripe/index.js';
 import type { StripeEventLite } from '../integrations/stripe/index.js';
 import { sendEmail } from '../integrations/email/ses.js';
@@ -258,12 +258,7 @@ export function recipientsFor(applicationId: string): string[] {
     .get();
   if (!app) return [];
 
-  const guardian = db
-    .select({ email: user.email })
-    .from(guardianLink)
-    .innerJoin(user, eq(user.id, guardianLink.guardianUserId))
-    .where(eq(guardianLink.applicantUserId, app.applicantUserId))
-    .get();
+  const guardian = guardianForApplication(applicationId);
 
   const out = [app.email];
   if (guardian && guardian.email.toLowerCase() !== app.email.toLowerCase()) {

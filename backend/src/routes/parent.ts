@@ -17,7 +17,7 @@ import {
   requestSignedUpload,
 } from '../services/uploads.js';
 import { db } from '../db/client.js';
-import { application, guardianLink } from '../db/schema.js';
+import { application } from '../db/schema.js';
 import { and, eq } from 'drizzle-orm';
 import { getObject } from '../integrations/storage/index.js';
 
@@ -48,16 +48,12 @@ function requireLinkedGuardian(
   guardianUserId: string,
   applicationId: string,
 ): { ok: true; applicantUserId: string } | { ok: false } {
+  // The guardian named on this application, not any guardian the student
+  // has ever had: see db/queries/guardians.ts.
   const row = db
     .select({ applicantUserId: application.applicantUserId })
-    .from(guardianLink)
-    .innerJoin(application, eq(application.applicantUserId, guardianLink.applicantUserId))
-    .where(
-      and(
-        eq(guardianLink.guardianUserId, guardianUserId),
-        eq(application.id, applicationId),
-      ),
-    )
+    .from(application)
+    .where(and(eq(application.id, applicationId), eq(application.guardianUserId, guardianUserId)))
     .get();
   if (!row) return { ok: false };
   return { ok: true, applicantUserId: row.applicantUserId };

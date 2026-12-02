@@ -28,13 +28,13 @@ import {
   application,
   applicationResponse,
   discordLink,
-  guardianLink,
   offer,
   section,
   sectionStaff,
   sessionOccurrence,
   user,
 } from '../db/schema.js';
+import { guardiansForApplications } from '../db/queries/guardians.js';
 import { studentNamesForMany } from './names.js';
 
 export type MentorSection = {
@@ -160,18 +160,8 @@ export function mentorView(userId: string, isAdmin: boolean, now: number): Mento
     }
   }
 
-  const guardianEmails = new Map<string, string>();
+  const guardians = guardiansForApplications(appIds);
   const applicantUserIds = students.map((s) => s.applicantUserId);
-  if (applicantUserIds.length > 0) {
-    for (const r of db
-      .select({ applicantUserId: guardianLink.applicantUserId, email: user.email })
-      .from(guardianLink)
-      .innerJoin(user, eq(user.id, guardianLink.guardianUserId))
-      .where(inArray(guardianLink.applicantUserId, applicantUserIds))
-      .all()) {
-      guardianEmails.set(r.applicantUserId, r.email);
-    }
-  }
 
   const discord = new Map<string, { joined: boolean }>();
   if (applicantUserIds.length > 0) {
@@ -225,7 +215,7 @@ export function mentorView(userId: string, isAdmin: boolean, now: number): Mento
             preferredName: n?.preferred ?? null,
             legalName: n?.legal ?? null,
             email: st.email,
-            guardianEmail: guardianEmails.get(st.applicantUserId) ?? null,
+            guardianEmail: guardians.get(st.applicationId)?.email ?? null,
             cohort: st.cohort,
             timezone: timezones.get(st.applicationId) || null,
             fullySigned: signed >= 4,

@@ -80,7 +80,7 @@ function makeStudent(opts: {
     ])
     .run();
   db.insert(schema.application)
-    .values({ id: appId, applicantUserId: studentId, status: 'enrolled', createdAt: now(), updatedAt: now() })
+    .values({ id: appId, applicantUserId: studentId, guardianUserId: guardianId, status: 'enrolled', createdAt: now(), updatedAt: now() })
     .run();
   db.insert(schema.applicationResponse)
     .values([

@@ -5,7 +5,8 @@ import { eq } from 'drizzle-orm';
 import { env } from '../env.js';
 import { requireAuth } from '../auth/session.js';
 import { db } from '../db/client.js';
-import { application, guardianContact, guardianLink, offer, user } from '../db/schema.js';
+import { application, guardianContact, offer } from '../db/schema.js';
+import { guardianForApplication } from '../db/queries/guardians.js';
 import {
   authorizeUrl,
   discordEnabled,
@@ -123,12 +124,7 @@ function whoisResponse(targetDiscordId: string, staff: boolean): string {
   lines.push('', `Portal: ${found.email}`);
 
   if (app) {
-    const g = db
-      .select({ email: user.email })
-      .from(guardianLink)
-      .innerJoin(user, eq(user.id, guardianLink.guardianUserId))
-      .where(eq(guardianLink.applicantUserId, app.applicantUserId))
-      .get();
+    const g = guardianForApplication(found.applicationId);
     const contact = db
       .select()
       .from(guardianContact)

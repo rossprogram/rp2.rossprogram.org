@@ -26,9 +26,9 @@ import {
   agreementSignatureVoid,
   application,
   guardianContact,
-  guardianLink,
   user,
 } from '../db/schema.js';
+import { guardiansForApplications, isGuardianOf } from '../db/queries/guardians.js';
 import { isEnrolled } from './offers.js';
 import {
   guardianNameFor,
@@ -321,17 +321,7 @@ export function outstandingFamilies(): OutstandingFamily[] {
     .all();
   if (rows.length === 0) return [];
 
-  const guardians = db
-    .select({
-      applicantUserId: guardianLink.applicantUserId,
-      email: user.email,
-      acceptedAt: guardianLink.acceptedAt,
-    })
-    .from(guardianLink)
-    .innerJoin(user, eq(user.id, guardianLink.guardianUserId))
-    .where(inArray(guardianLink.applicantUserId, rows.map((r) => r.applicantUserId)))
-    .all();
-  const guardianBy = new Map(guardians.map((g) => [g.applicantUserId, g]));
+  const guardianBy = guardiansForApplications(rows.map((r) => r.applicationId));
 
   const signed = db
     .select({
@@ -356,7 +346,7 @@ export function outstandingFamilies(): OutstandingFamily[] {
     }
     if (outstanding.length === 0) continue;
 
-    const g = guardianBy.get(r.applicantUserId);
+    const g = guardianBy.get(r.applicationId);
     out.push({
       applicationId: r.applicationId,
       studentEmail: r.studentEmail,
@@ -379,15 +369,7 @@ export function applicationIdForApplicant(userId: string): string | null {
 
 /** True when this guardian is linked to this application. */
 export function guardianOwns(guardianUserId: string, applicationId: string): boolean {
-  const row = db
-    .select({ id: guardianLink.id })
-    .from(guardianLink)
-    .innerJoin(application, eq(application.applicantUserId, guardianLink.applicantUserId))
-    .where(
-      and(eq(guardianLink.guardianUserId, guardianUserId), eq(application.id, applicationId)),
-    )
-    .get();
-  return row !== undefined;
+  return isGuardianOf(guardianUserId, applicationId);
 }
 
 /*

@@ -82,7 +82,7 @@ function seed(opts: { winter?: 'draft' | 'enrolled' } = {}) {
 
   // No `term`: the column default is what every pre-existing row got.
   db.insert(schema.application)
-    .values({ id: fallId, applicantUserId: studentId, status: 'enrolled', submittedAt: now() })
+    .values({ id: fallId, applicantUserId: studentId, guardianUserId: guardianId, status: 'enrolled', submittedAt: now() })
     .run();
   db.insert(schema.offer)
     .values({
@@ -101,7 +101,7 @@ function seed(opts: { winter?: 'draft' | 'enrolled' } = {}) {
     db.insert(schema.application)
       .values({
         id: winterId,
-        applicantUserId: studentId,
+        applicantUserId: studentId, guardianUserId: guardianId,
         status: opts.winter,
         term: 'winter-2027',
         submittedAt: opts.winter === 'draft' ? null : now(),

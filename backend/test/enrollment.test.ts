@@ -64,7 +64,7 @@ function seed(over: { amountDue?: string } = {}) {
   db.insert(schema.application)
     .values({
       id: appId,
-      applicantUserId: studentId,
+      applicantUserId: studentId, guardianUserId: guardianId,
       status: 'submitted',
       createdAt: now(),
       updatedAt: now(),
@@ -922,7 +922,7 @@ describe('authorization', () => {
       .run();
     db.insert(schema.application)
       .values({
-        id: aid, applicantUserId: uid, status: 'submitted',
+        id: aid, applicantUserId: uid, guardianUserId: gid, status: 'submitted',
         createdAt: now(), updatedAt: now(), submittedAt: now(),
       })
       .run();

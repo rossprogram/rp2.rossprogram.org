@@ -64,7 +64,7 @@ function seed(
   db.insert(schema.application)
     .values({
       id: appId,
-      applicantUserId: studentId,
+      applicantUserId: studentId, guardianUserId: guardianId,
       status: (over.status ?? 'enrolled') as 'enrolled',
       createdAt: now(),
       updatedAt: now(),

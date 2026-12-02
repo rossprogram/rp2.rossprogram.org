@@ -21,7 +21,8 @@ import {
   SURVEY_TERM_KEY,
 } from '@rp2/shared';
 import { db } from '../db/client.js';
-import { application, guardianLink, offer, surveyResponse, user } from '../db/schema.js';
+import { application, offer, surveyResponse, user } from '../db/schema.js';
+import { guardiansForApplications } from '../db/queries/guardians.js';
 import { isEnrolled } from './offers.js';
 import { studentNamesForMany } from './names.js';
 
@@ -154,17 +155,7 @@ export function surveyFamilies(): SurveyFamily[] {
 
   const ids = rows.map((r) => r.applicationId);
 
-  const guardians = db
-    .select({
-      applicantUserId: guardianLink.applicantUserId,
-      email: user.email,
-      acceptedAt: guardianLink.acceptedAt,
-    })
-    .from(guardianLink)
-    .innerJoin(user, eq(user.id, guardianLink.guardianUserId))
-    .where(inArray(guardianLink.applicantUserId, rows.map((r) => r.applicantUserId)))
-    .all();
-  const guardianBy = new Map(guardians.map((g) => [g.applicantUserId, g]));
+  const guardianBy = guardiansForApplications(rows.map((r) => r.applicationId));
 
   const responses = db
     .select({
@@ -183,7 +174,7 @@ export function surveyFamilies(): SurveyFamily[] {
 
   return rows
     .map((r) => {
-      const g = guardianBy.get(r.applicantUserId);
+      const g = guardianBy.get(r.applicationId);
       return {
         applicationId: r.applicationId,
         studentName: names.get(r.applicationId)?.legal ?? null,

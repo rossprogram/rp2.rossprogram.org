@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import {
   application,
@@ -14,7 +14,13 @@ import {
   canonicalRoleForEmail,
   requestApplicantInvite,
 } from '../auth/magic-link.js';
-import { getOrCreateApplicationForTerm } from './applications.js';
+import { getOrCreateApplicationForTerm, guardianHasStarted } from './applications.js';
+import { applicationForTerm, latestApplication } from '../db/queries/applications.js';
+import {
+  applicationIdsForGuardian,
+  guardianForApplication,
+  isGuardianOf,
+} from '../db/queries/guardians.js';
 import { APPLICATION_TERM_KEY, termIndex, type ApplicationStatus } from '@rp2/shared';
 
 function nowSeconds(): number {
@@ -46,10 +52,11 @@ export function listLinkedApplicants(
       status: application.status,
       guardianSubmittedAt: application.guardianSubmittedAt,
     })
-    .from(guardianLink)
-    .innerJoin(user, eq(user.id, guardianLink.applicantUserId))
-    .innerJoin(application, eq(application.applicantUserId, guardianLink.applicantUserId))
-    .where(eq(guardianLink.guardianUserId, guardianUserId))
+    .from(application)
+    .innerJoin(user, eq(user.id, application.applicantUserId))
+    // Only the applications that name this guardian. A child whose other
+    // parent is named for a later term shows here for the earlier term only.
+    .where(eq(application.guardianUserId, guardianUserId))
     .all()
     // Most recent term first: the application a parent has to act on.
     .sort((a, b) => termIndex(b.term) - termIndex(a.term));
@@ -63,18 +70,7 @@ export function getGuardianApplicantView(
   guardianUserId: string,
   applicationId: string,
 ): GuardianApplicantSummary | null {
-  const linkOk = db
-    .select({ id: guardianLink.id })
-    .from(guardianLink)
-    .innerJoin(application, eq(application.applicantUserId, guardianLink.applicantUserId))
-    .where(
-      and(
-        eq(guardianLink.guardianUserId, guardianUserId),
-        eq(application.id, applicationId),
-      ),
-    )
-    .get();
-  if (!linkOk) return null;
+  if (!isGuardianOf(guardianUserId, applicationId)) return null;
 
   const row = db
     .select({
@@ -314,19 +310,34 @@ export async function inviteApplicant(
   const guardianName = readGuardianName(input.guardianUserId);
   const { applicantUserId } = await requestApplicantInvite(normalized, guardianName);
 
-  // Check for an existing link on this applicant.
-  const existingLink = db
-    .select()
-    .from(guardianLink)
-    .where(eq(guardianLink.applicantUserId, applicantUserId))
-    .get();
-
-  if (existingLink && existingLink.guardianUserId !== input.guardianUserId) {
+  // A parent can take a student on only if no other guardian is named for
+  // them: on this term's application if there is one, otherwise on their
+  // latest. The student can name someone else from their own side; a parent
+  // account claiming a child already tied to another adult cannot.
+  const named =
+    applicationForTerm(applicantUserId, APPLICATION_TERM_KEY) ?? latestApplication(applicantUserId);
+  if (named?.guardianUserId && named.guardianUserId !== input.guardianUserId) {
     return { ok: false, reason: 'applicant_linked_elsewhere' };
   }
 
   const now = nowSeconds();
-  if (!existingLink) {
+  const existingLink = db
+    .select()
+    .from(guardianLink)
+    .where(
+      and(
+        eq(guardianLink.applicantUserId, applicantUserId),
+        eq(guardianLink.guardianUserId, input.guardianUserId),
+      ),
+    )
+    .get();
+  if (existingLink) {
+    // Idempotent re-invite: refresh invitedAt so the applicant sees the new mail.
+    db.update(guardianLink)
+      .set({ invitedAt: now, relationship: input.relationship })
+      .where(eq(guardianLink.id, existingLink.id))
+      .run();
+  } else {
     db.insert(guardianLink)
       .values({
         id: nanoid(),
@@ -338,40 +349,30 @@ export async function inviteApplicant(
         createdAt: now,
       })
       .run();
-    // Materialize the applicant's row so the parent sees them on their
-    // portal before the student ever signs in. This also creates the
-    // applicant_profile row.
-    getOrCreateApplicationForTerm(applicantUserId, APPLICATION_TERM_KEY);
-    return { ok: true, applicantUserId, alreadyLinked: false };
   }
 
-  // Idempotent re-invite: refresh invitedAt so the applicant sees the new mail.
-  // Inviting is how a parent starts an application, so a child who applied
-  // in an earlier term gets one for this term too.
-  getOrCreateApplicationForTerm(applicantUserId, APPLICATION_TERM_KEY);
-  db.update(guardianLink)
-    .set({ invitedAt: now, relationship: input.relationship })
-    .where(eq(guardianLink.id, existingLink.id))
+  // Inviting is how a parent starts an application. Materialize this term's
+  // row so the parent sees the child on their portal before the student ever
+  // signs in, and name this parent on it.
+  const app = getOrCreateApplicationForTerm(applicantUserId, APPLICATION_TERM_KEY);
+  db.update(application)
+    .set({ guardianUserId: input.guardianUserId })
+    .where(and(eq(application.id, app.id), isNull(application.guardianUserId)))
     .run();
-  return { ok: true, applicantUserId, alreadyLinked: true };
+  return { ok: true, applicantUserId, alreadyLinked: existingLink !== undefined };
 }
 
 function readGuardianName(guardianUserId: string): string {
   // Best-effort: use whatever name the guardian may have entered from their
   // side. Fall back to the empty string; the template handles that.
-  const linked = db
-    .select({ appId: application.id })
-    .from(guardianLink)
-    .innerJoin(application, eq(application.applicantUserId, guardianLink.applicantUserId))
-    .where(eq(guardianLink.guardianUserId, guardianUserId))
-    .get();
-  if (!linked) return '';
+  const appId = applicationIdsForGuardian(guardianUserId)[0];
+  if (!appId) return '';
   const row = db
     .select({ value: applicationResponse.value })
     .from(applicationResponse)
     .where(
       and(
-        eq(applicationResponse.applicationId, linked.appId),
+        eq(applicationResponse.applicationId, appId),
         eq(applicationResponse.questionKey, 'guardian_name'),
       ),
     )
@@ -380,7 +381,6 @@ function readGuardianName(guardianUserId: string): string {
 }
 
 export function getGuardianStatusForApplicant(
-  applicantUserId: string,
   applicationId: string,
 ): {
   hasLink: boolean;
@@ -388,38 +388,32 @@ export function getGuardianStatusForApplicant(
   invitedAt: number | null;
   acceptedAt: number | null;
   taskComplete: boolean;
+  /** The guardian has started on this application; the student can no longer switch. */
+  emailLocked: boolean;
 } {
-  const link = db
-    .select()
-    .from(guardianLink)
-    .where(eq(guardianLink.applicantUserId, applicantUserId))
-    .get();
-  if (!link) {
+  const g = guardianForApplication(applicationId);
+  if (!g) {
     return {
       hasLink: false,
       guardianEmail: null,
       invitedAt: null,
       acceptedAt: null,
       taskComplete: false,
+      emailLocked: false,
     };
   }
-  const guardian = db
-    .select({ email: user.email })
-    .from(user)
-    .where(eq(user.id, link.guardianUserId))
-    .get();
-
   const app = db
-    .select({ id: application.id, guardianSubmittedAt: application.guardianSubmittedAt })
+    .select({ guardianSubmittedAt: application.guardianSubmittedAt })
     .from(application)
     .where(eq(application.id, applicationId))
     .get();
 
   return {
     hasLink: true,
-    guardianEmail: guardian?.email ?? null,
-    invitedAt: link.invitedAt,
-    acceptedAt: link.acceptedAt,
-    taskComplete: app?.guardianSubmittedAt !== null && app?.guardianSubmittedAt !== undefined,
+    guardianEmail: g.email,
+    invitedAt: g.invitedAt,
+    acceptedAt: g.acceptedAt,
+    taskComplete: app?.guardianSubmittedAt != null,
+    emailLocked: guardianHasStarted(applicationId),
   };
 }

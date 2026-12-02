@@ -137,6 +137,13 @@ export const application = sqliteTable(
     // JSON { courseKey, term }[]: courses taken in earlier terms (including
     // one still in progress). Drives the "Already completed" lock.
     previousCoursesCompleted: text('previous_courses_completed'),
+    // The parent or guardian responsible for THIS application: who signs its
+    // consent, sees its offer, pays, and gets its emails. Per application, not
+    // per student, so a returning student can name a different guardian for a
+    // new term without that guardian gaining the earlier term's application,
+    // or the earlier guardian losing it. Look it up through
+    // db/queries/guardians.ts. Null until the student names one.
+    guardianUserId: text('guardian_user_id').references(() => user.id, { onDelete: 'restrict' }),
     createdAt: integer('created_at').notNull().default(nowSql),
     updatedAt: integer('updated_at').notNull().default(nowSql),
     submittedAt: integer('submitted_at'),
@@ -231,8 +238,15 @@ export const applicationFile = sqliteTable(
   }),
 );
 
-// One-to-one for the pilot: at most one guardian per applicant. Sibling case
-// is handled by two applicant rows sharing the same guardian_user_id.
+/*
+ * A (student, guardian) pair, and where that guardian's invitation stands.
+ *
+ * Which guardian is responsible for a given application is
+ * application.guardian_user_id, not this table. A student has one row here
+ * per guardian they have ever named — normally one, two if they named a
+ * different guardian in a later term. A sibling pair is two rows sharing a
+ * guardian_user_id.
+ */
 export const guardianLink = sqliteTable(
   'guardian_link',
   {
@@ -251,7 +265,7 @@ export const guardianLink = sqliteTable(
     acceptedAt: integer('accepted_at'),
   },
   (t) => ({
-    applicantUnique: uniqueIndex('guardian_link_applicant_idx').on(t.applicantUserId),
+    pairUnique: uniqueIndex('guardian_link_pair_idx').on(t.applicantUserId, t.guardianUserId),
     guardianIdx: index('guardian_link_guardian_idx').on(t.guardianUserId),
   }),
 );

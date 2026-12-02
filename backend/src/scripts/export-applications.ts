@@ -27,9 +27,9 @@ import {
   applicationCoursePreference,
   applicationFile,
   applicationResponse,
-  guardianLink,
   user,
 } from '../db/schema.js';
+import { guardianForApplication } from '../db/queries/guardians.js';
 
 const DEFAULT_STATUSES = [
   'submitted',
@@ -208,12 +208,8 @@ function main(): void {
       .where(eq(applicationFile.applicationId, app.id))
       .all();
 
-    const link = db
-      .select({ guardianEmail: user.email, acceptedAt: guardianLink.acceptedAt })
-      .from(guardianLink)
-      .innerJoin(user, eq(user.id, guardianLink.guardianUserId))
-      .where(eq(guardianLink.applicantUserId, app.applicantUserId))
-      .get();
+    const g = guardianForApplication(app.id);
+    const link = g ? { guardianEmail: g.email, acceptedAt: g.acceptedAt } : undefined;
 
     const row: Record<string, string> = {
       app_id: app.id,

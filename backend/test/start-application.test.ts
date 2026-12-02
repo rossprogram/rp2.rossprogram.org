@@ -28,6 +28,9 @@ const { db } = await import('../src/db/client.js');
 const schema = await import('../src/db/schema.js');
 const { runMigrations } = await import('../src/db/migrate.js');
 const { build } = await import('../src/server.js');
+const { authorizeOfferActor } = await import('../src/services/offers.js');
+const { inviteApplicant } = await import('../src/services/guardian.js');
+const { startApplication } = await import('../src/services/applications.js');
 
 type App = Awaited<ReturnType<typeof build>>;
 let app: App;
@@ -84,7 +87,7 @@ function seed(status: 'enrolled' | 'rejected' | 'draft' | 'awaiting_guardian') {
   db.insert(schema.application)
     .values({
       id: fallId,
-      applicantUserId: studentId,
+      applicantUserId: studentId, guardianUserId: guardianId,
       status,
       submittedAt: status === 'draft' ? null : now(),
     })
@@ -168,8 +171,9 @@ describe('starting a winter application', () => {
       const s = seed(status);
       const res = await call(s.studentId, 'POST', '/api/application/me/start');
       expect(res.json().applicantType).toBe('new');
-      // Only the guardian email, which the view always shows from the link.
-      expect(Object.keys(res.json().responses)).toEqual(['guardian_email', 'guardian_relationship']);
+      // Not even the guardian: they name one afresh, like any new applicant.
+      expect(res.json().responses).toEqual({});
+      expect(res.json().guardian.hasLink).toBe(false);
     },
   );
 
@@ -229,5 +233,128 @@ describe('starting a winter application', () => {
       .all()
       .find((r) => r.questionKey === 'student_school');
     expect(JSON.parse(fallSchool!.value)).toBe('Analytical High');
+  });
+});
+
+describe('naming a different guardian for the new term', () => {
+  /** A fall student whose winter application has been started (guardian A carried over). */
+  async function started() {
+    const s = seed('enrolled');
+    // The service, not the route: the route's rate limit is shared across
+    // this whole file's requests.
+    const winter = await startApplication(s.studentId);
+    sentEmails.length = 0;
+    return { ...s, winterId: winter.id };
+  }
+
+  function guardianOf(appId: string) {
+    return db.select().from(schema.application).where(eq(schema.application.id, appId)).get()!
+      .guardianUserId;
+  }
+
+  function userByEmail(email: string) {
+    return db.select().from(schema.user).where(eq(schema.user.email, email)).get()!;
+  }
+
+  it('carries the fall guardian onto the winter application', async () => {
+    const s = await started();
+    expect(guardianOf(s.winterId)).toBe(s.guardianId);
+  });
+
+  it('lets the student switch, for the winter application only', async () => {
+    const s = await started();
+    const res = await call(s.studentId, 'PATCH', '/api/application/me/responses', {
+      responses: { guardian_email: 'other@example.com', guardian_name: 'Other Parent' },
+    });
+    expect(res.statusCode).toBe(200);
+
+    const other = userByEmail('other@example.com');
+    expect(guardianOf(s.winterId)).toBe(other.id);
+    expect(guardianOf(s.fallId)).toBe(s.guardianId);
+    expect(sentEmails.map((e) => e.to)).toEqual(['other@example.com']);
+  });
+
+  it("shows each guardian only their own term's application", async () => {
+    const s = await started();
+    await call(s.studentId, 'PATCH', '/api/application/me/responses', {
+      responses: { guardian_email: 'other@example.com' },
+    });
+    const other = userByEmail('other@example.com');
+    db.insert(schema.userRole).values({ userId: other.id, role: 'guardian', grantedAt: now() }).run();
+
+    const ids = async (userId: string) =>
+      (await call(userId, 'GET', '/api/parent/me')).json().applicants.map(
+        (a: { applicationId: string }) => a.applicationId,
+      );
+    expect(await ids(s.guardianId)).toEqual([s.fallId]);
+    expect(await ids(other.id)).toEqual([s.winterId]);
+
+    // And neither can open, or act on an offer for, the other's.
+    expect((await call(s.guardianId, 'GET', `/api/parent/applicant/${s.winterId}`)).statusCode).toBe(404);
+    expect((await call(other.id, 'GET', `/api/parent/applicant/${s.fallId}`)).statusCode).toBe(404);
+    expect(authorizeOfferActor(other.id, s.fallId)).toBeNull();
+    expect(authorizeOfferActor(s.guardianId, s.fallId)?.kind).toBe('guardian');
+  });
+
+  it('does not re-invite the same, already-accepted guardian on every save', async () => {
+    const s = await started();
+    const res = await call(s.studentId, 'PATCH', '/api/application/me/responses', {
+      responses: { guardian_email: 'parent@example.com', guardian_name: 'Anne Byron' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(sentEmails).toEqual([]);
+  });
+
+  it('locks the email once the named guardian has started on this application', async () => {
+    const s = await started();
+    let me = (await call(s.studentId, 'GET', '/api/application/me')).json();
+    expect(me.guardian.emailLocked).toBe(false);
+
+    answer(s.winterId, 'guardian_signature', 'Anne Byron');
+    me = (await call(s.studentId, 'GET', '/api/application/me')).json();
+    expect(me.guardian.emailLocked).toBe(true);
+
+    const res = await call(s.studentId, 'PATCH', '/api/application/me/responses', {
+      responses: { guardian_email: 'other@example.com' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'guardian_email_locked', reason: 'guardian_started' });
+    expect(guardianOf(s.winterId)).toBe(s.guardianId);
+  });
+
+  it('does not count having accepted an earlier invite as starting', async () => {
+    const s = await started();
+    // Guardian A accepted (in fall) and completed the fall application...
+    db.update(schema.application)
+      .set({ guardianSubmittedAt: now() })
+      .where(eq(schema.application.id, s.fallId))
+      .run();
+    // ...which says nothing about winter.
+    const res = await call(s.studentId, 'PATCH', '/api/application/me/responses', {
+      responses: { guardian_email: 'other@example.com' },
+    });
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('still refuses the student’s own address', async () => {
+    const s = await started();
+    const res = await call(s.studentId, 'PATCH', '/api/application/me/responses', {
+      responses: { guardian_email: 'student@example.com' },
+    });
+    expect(res.json()).toEqual({ error: 'guardian_email_locked', reason: 'same_as_applicant' });
+  });
+
+  it('will not let a different parent account claim a student another guardian is named for', async () => {
+    const s = await started();
+    const strangerId = nanoid();
+    db.insert(schema.user).values({ id: strangerId, email: 'stranger@example.com', createdAt: now() }).run();
+    db.insert(schema.userRole).values({ userId: strangerId, role: 'guardian', grantedAt: now() }).run();
+    const result = await inviteApplicant({
+      guardianUserId: strangerId,
+      applicantEmail: 'student@example.com',
+      relationship: 'parent',
+    });
+    expect(result).toEqual({ ok: false, reason: 'applicant_linked_elsewhere' });
+    expect(guardianOf(s.winterId)).toBe(s.guardianId);
   });
 });

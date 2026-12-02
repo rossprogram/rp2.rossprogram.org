@@ -6,10 +6,10 @@ import {
   applicationCoursePreference,
   applicationFile,
   applicationResponse,
-  guardianLink,
   user,
   userRole,
 } from '../db/schema.js';
+import { guardianForApplication } from '../db/queries/guardians.js';
 import type { ApplicationStatus, TermKey } from '@rp2/shared';
 
 export type AdminListRow = {
@@ -63,12 +63,7 @@ export function listApplications(opts: {
 
   return kept.map((r) => {
     const responses = readResponses(r.id, RESPONSE_KEYS_FOR_LIST);
-    const link = db
-      .select({ email: user.email, acceptedAt: guardianLink.acceptedAt })
-      .from(guardianLink)
-      .innerJoin(user, eq(user.id, guardianLink.guardianUserId))
-      .where(eq(guardianLink.applicantUserId, r.applicantUserId))
-      .get();
+    const link = guardianForApplication(r.id);
     const coursePreferences = db
       .select({
         courseKey: applicationCoursePreference.courseKey,
@@ -201,17 +196,7 @@ export function getApplicationDetail(id: string): AdminDetail | null {
     .where(eq(applicationFile.applicationId, id))
     .all();
 
-  const link = db
-    .select({
-      email: user.email,
-      acceptedAt: guardianLink.acceptedAt,
-      invitedAt: guardianLink.invitedAt,
-      relationship: guardianLink.relationship,
-    })
-    .from(guardianLink)
-    .innerJoin(user, eq(user.id, guardianLink.guardianUserId))
-    .where(eq(guardianLink.applicantUserId, app.applicantUserId))
-    .get();
+  const link = guardianForApplication(app.id);
 
   return {
     id: app.id,
@@ -232,7 +217,10 @@ export function getApplicationDetail(id: string): AdminDetail | null {
           email: link.email,
           acceptedAt: link.acceptedAt,
           invitedAt: link.invitedAt,
-          relationship: link.relationship,
+          // Every named guardian has a link row (the invite creates both), so
+          // a missing relationship is not expected; 'other' is the form's own
+          // fallback for an unrecognised answer.
+          relationship: link.relationship ?? 'other',
         }
       : null,
   };

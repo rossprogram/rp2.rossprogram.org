@@ -22,8 +22,9 @@ import {
 import { getGuardianStatusForApplicant } from '../services/guardian.js';
 import { requestGuardianInvite } from '../auth/magic-link.js';
 import { db } from '../db/client.js';
-import { and, eq, isNull } from 'drizzle-orm';
-import { applicationResponse, guardianLink, user } from '../db/schema.js';
+import { and, eq } from 'drizzle-orm';
+import { applicationResponse, guardianLink } from '../db/schema.js';
+import { guardianForApplication } from '../db/queries/guardians.js';
 import { getObject } from '../integrations/storage/index.js';
 
 const RegisterFileBody = z.object({
@@ -40,7 +41,7 @@ export async function registerApplicationRoutes(app: FastifyInstance): Promise<v
     { preHandler: requireAuth() },
     async (req) => {
       const view = loadApplicationView(req.currentUser!.id);
-      const guardian = getGuardianStatusForApplicant(req.currentUser!.id, view.id);
+      const guardian = getGuardianStatusForApplicant(view.id);
       return { ...view, guardian };
     },
   );
@@ -60,7 +61,7 @@ export async function registerApplicationRoutes(app: FastifyInstance): Promise<v
         throw err;
       }
       const view = loadApplicationView(req.currentUser!.id);
-      const guardian = getGuardianStatusForApplicant(req.currentUser!.id, view.id);
+      const guardian = getGuardianStatusForApplicant(view.id);
       return { ...view, guardian };
     },
   );
@@ -73,16 +74,10 @@ export async function registerApplicationRoutes(app: FastifyInstance): Promise<v
     },
     async (req, reply) => {
       const userId = req.currentUser!.id;
-      const link = db
-        .select()
-        .from(guardianLink)
-        .where(eq(guardianLink.applicantUserId, userId))
-        .get();
-      if (!link) return reply.code(404).send({ error: 'no_guardian' });
-      const guardian = db.select().from(user).where(eq(user.id, link.guardianUserId)).get();
+      const appRow = resolveApplicantApplication(userId);
+      const guardian = guardianForApplication(appRow.id);
       if (!guardian) return reply.code(404).send({ error: 'no_guardian' });
 
-      const appRow = resolveApplicantApplication(userId);
       const nameRow = db
         .select({ value: applicationResponse.value })
         .from(applicationResponse)
@@ -102,7 +97,7 @@ export async function registerApplicationRoutes(app: FastifyInstance): Promise<v
         .where(
           and(
             eq(guardianLink.applicantUserId, userId),
-            isNull(guardianLink.acceptedAt),
+            eq(guardianLink.guardianUserId, guardian.guardianUserId),
           ),
         )
         .run();

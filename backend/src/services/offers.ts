@@ -26,12 +26,12 @@ import { db } from '../db/client.js';
 import {
   application,
   applicationResponse,
-  guardianLink,
   offer,
   offerImport,
   payment,
   user,
 } from '../db/schema.js';
+import { guardiansForApplications, isGuardianOf } from '../db/queries/guardians.js';
 import { validateImport, type CurrentRow, type ResolvedRow } from './offer-import.js';
 
 /*
@@ -647,14 +647,7 @@ export function notifyTargetsFor(importId: string): NotifyTarget[] {
     .where(inArray(application.id, appIds))
     .all();
 
-  const guardians = new Map(
-    db
-      .select({ applicantUserId: guardianLink.applicantUserId, email: user.email })
-      .from(guardianLink)
-      .innerJoin(user, eq(user.id, guardianLink.guardianUserId))
-      .all()
-      .map((r) => [r.applicantUserId, r.email]),
-  );
+  const guardians = guardiansForApplications(rows.map((r) => r.id));
 
   const names = new Map(
     db
@@ -669,7 +662,7 @@ export function notifyTargetsFor(importId: string): NotifyTarget[] {
   );
 
   return rows.map((r) => {
-    const guardian = guardians.get(r.applicantUserId);
+    const guardian = guardians.get(r.id)?.email;
     const emails = [r.studentEmail];
     if (guardian && guardian.toLowerCase() !== r.studentEmail.toLowerCase()) {
       emails.push(guardian);
@@ -746,18 +739,7 @@ export function authorizeOfferActor(userId: string, applicationId: string): Offe
     return { userId, kind: 'student', email: me.email, applicantUserId: app.applicantUserId };
   }
 
-  const link = db
-    .select({ id: guardianLink.id })
-    .from(guardianLink)
-    .where(
-      and(
-        eq(guardianLink.guardianUserId, userId),
-        eq(guardianLink.applicantUserId, app.applicantUserId),
-      ),
-    )
-    .get();
-
-  return link
+  return isGuardianOf(userId, applicationId)
     ? { userId, kind: 'guardian', email: me.email, applicantUserId: app.applicantUserId }
     : null;
 }

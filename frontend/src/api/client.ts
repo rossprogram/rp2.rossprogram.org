@@ -68,6 +68,8 @@ export type GuardianStatus = {
   invitedAt: number | null;
   acceptedAt: number | null;
   taskComplete: boolean;
+  /** The guardian has started on this application; the email can't change. */
+  emailLocked: boolean;
 };
 
 export type ApplicationView = {

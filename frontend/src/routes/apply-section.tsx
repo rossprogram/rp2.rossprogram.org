@@ -55,11 +55,12 @@ function SectionPage() {
     q.data?.status !== undefined &&
     q.data.status !== 'draft' &&
     q.data.status !== 'awaiting_guardian';
-  // Once the parent has accepted, the applicant loses the ability to change
-  // their guardian_email. Same lock applies whether the invite came from the
-  // student or from the parent (parent-initiated links land with acceptedAt
-  // already set).
-  const guardianEmailLocked = q.data?.guardian?.acceptedAt != null;
+  // Once the guardian named on THIS application has started on it (signed,
+  // uploaded aid documents, or finished their part), the applicant can no
+  // longer name someone else. Accepting an earlier term's invite does not
+  // count, so a returning student can name a different guardian. The server
+  // decides; this only mirrors it.
+  const guardianEmailLocked = q.data?.guardian?.emailLocked === true;
   const next = nextSectionSlug(section.key);
 
   return (
@@ -99,8 +100,9 @@ function SectionPage() {
                 />
                 {perFieldLocked && (
                   <p className="text-muted italic text-sm -mt-6 mb-8">
-                    Locked — your parent or guardian has confirmed this
-                    address. Write to us if this looks wrong.
+                    Locked — your parent or guardian has already started
+                    their part of this application. Write to us if this
+                    looks wrong.
                   </p>
                 )}
               </div>

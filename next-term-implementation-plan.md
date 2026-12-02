@@ -213,6 +213,8 @@ comes after offers, and section rows are already term-keyed).
 7. **Fall students applying for winter:** critical. Done first (step 1).
 8. **Tuition:** per term. $1,500 for fall-2026, $2,250 from winter-2027 on.
 
+10. **`first_choice_reason` is always answered fresh**, never "keep".
+11. **Guardians are per application** (built; see below).
 9. **Returning students get the full form**, with the same per-essay
    "Keep my previous answer / Write a new answer" choice as returning
    applicants, *plus* the three reflection prompts (R1, R2 required; R3
@@ -222,12 +224,7 @@ comes after offers, and section rows are already term-keyed).
 ### Still open
 - Locking at submit vs. fixing a mistyped guardian email while
   `awaiting_guardian` (recommendation: allow only the guardian email).
-- Returning families and a different guardian: today a new guardian email
-  is refused once the first guardian accepted (`accepted_locked`). The spec
-  says guardian details are "confirm or edit". Allow re-pointing the link
-  for a new-term application?
-- `first_choice_reason` should not be keep-able, since course choices are
-  redone (recommendation, unconfirmed).
+
 
 ## Step 1 status: done (per-term applications)
 
@@ -279,9 +276,24 @@ comes after offers, and section rows are already term-keyed).
 
 ### Not done yet from steps 2-3
 - The "confirm or edit" step for prefilled details (UI, step 3).
-- A returning family cannot change the guardian email: the existing lock
-  refuses a new email once the old guardian accepted. Needs a decision
-  (see Still open).
+
+## Per-application guardians: done
+
+- Migration `0014_guardian_per_application`: `application.guardian_user_id`,
+  backfilled from each student's single link; `guardian_link` is now one
+  row per (student, guardian) pair, holding only invite/acceptance state.
+- `backend/src/db/queries/guardians.ts` is the only way to ask "who is the
+  guardian for this application?". Parent portal, offers, payments,
+  agreements, surveys, mentor roster, admin, export and Discord /whois all
+  use it. A guardian sees and acts on exactly the applications naming them.
+- A returning student's winter application starts with their last
+  guardian; the student can name someone else until that guardian has
+  *started on this application* (signed, uploaded aid docs, completed their
+  part, or signed an agreement). Having accepted an earlier term's invite
+  doesn't count. The fall guardian keeps the fall application.
+- New applicants (including unfinished fall drafts) start with no guardian.
+- A parent account can't claim a student another guardian is named for
+  (`applicant_linked_elsewhere`); the student switches from their side.
 
 ### Found along the way
 - **Switching `CURRENT_TERM_KEY` to winter is a manual, deliberate step**

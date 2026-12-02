@@ -65,7 +65,7 @@ function seed(over: { email?: string; guardianId?: string; enrolled?: boolean; n
   db.insert(schema.application)
     .values({
       id: appId,
-      applicantUserId: studentId,
+      applicantUserId: studentId, guardianUserId: guardianId,
       status: enrolled ? 'enrolled' : 'submitted',
       createdAt: now(),
       updatedAt: now(),

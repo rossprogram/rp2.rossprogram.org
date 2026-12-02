@@ -75,7 +75,7 @@ function seedStudent(discordUserId: string) {
   db.insert(schema.application)
     .values({
       id: appId,
-      applicantUserId: studentId,
+      applicantUserId: studentId, guardianUserId: guardianId,
       status: 'enrolled',
       createdAt: now(),
       updatedAt: now(),

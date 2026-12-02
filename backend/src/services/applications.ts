@@ -7,10 +7,13 @@ import {
   applicationResponse,
   applicationAvailability,
   applicationCoursePreference,
+  applicationFile,
+  agreementSignature,
   guardianLink,
   user,
   userRole,
 } from '../db/schema.js';
+import { guardianForApplication } from '../db/queries/guardians.js';
 import {
   APPLICATION_TERM_KEY,
   APPLICATIONS_OPEN,
@@ -142,6 +145,17 @@ export function getOrCreateApplicationForTerm(
   if (existing) return { ...toApplicantApplication(existing), created: false };
 
   const history = applicantHistory(userId, term);
+  const source = history.previousApplicationIds.at(-1);
+  // A returning applicant starts with the guardian from their last
+  // application, the same as the guardian fields it prefills. They can name
+  // someone else until that guardian starts on the new application.
+  const sourceGuardian = source
+    ? (db
+        .select({ g: application.guardianUserId })
+        .from(application)
+        .where(eq(application.id, source))
+        .get()?.g ?? null)
+    : null;
   const id = nanoid();
   const now = nowSeconds();
   let created = false;
@@ -157,13 +171,13 @@ export function getOrCreateApplicationForTerm(
         applicantType: history.applicantType,
         previousApplicationIds: JSON.stringify(history.previousApplicationIds),
         previousCoursesCompleted: JSON.stringify(history.previousCoursesCompleted),
+        guardianUserId: sourceGuardian,
       })
       .onConflictDoNothing()
       .run();
     created = inserted.changes > 0;
     db.insert(applicantProfile).values({ userId }).onConflictDoNothing().run();
 
-    const source = history.previousApplicationIds.at(-1);
     if (created && source) {
       const rows = db
         .select({ questionKey: applicationResponse.questionKey, value: applicationResponse.value })
@@ -205,14 +219,22 @@ export async function startApplication(userId: string): Promise<ApplicantApplica
 }
 
 async function notifyExistingGuardian(applicantUserId: string, applicationId: string): Promise<void> {
-  const link = db
-    .select({ guardianEmail: user.email })
-    .from(guardianLink)
-    .innerJoin(user, eq(user.id, guardianLink.guardianUserId))
-    .where(eq(guardianLink.applicantUserId, applicantUserId))
-    .get();
-  if (!link) return;
-  const nameRow = db
+  const g = guardianForApplication(applicationId);
+  if (!g) return;
+  await requestGuardianInvite(g.email, readStudentName(applicationId));
+  db.update(guardianLink)
+    .set({ invitedAt: nowSeconds() })
+    .where(
+      and(
+        eq(guardianLink.applicantUserId, applicantUserId),
+        eq(guardianLink.guardianUserId, g.guardianUserId),
+      ),
+    )
+    .run();
+}
+
+function readStudentName(applicationId: string): string {
+  const row = db
     .select({ value: applicationResponse.value })
     .from(applicationResponse)
     .where(
@@ -222,18 +244,13 @@ async function notifyExistingGuardian(applicantUserId: string, applicationId: st
       ),
     )
     .get();
-  let name = '';
   try {
-    const v: unknown = nameRow ? JSON.parse(nameRow.value) : null;
-    if (typeof v === 'string') name = v;
+    const v: unknown = row ? JSON.parse(row.value) : null;
+    return typeof v === 'string' ? v : '';
   } catch {
     // Unparseable name: the template falls back to "A student".
+    return '';
   }
-  await requestGuardianInvite(link.guardianEmail, name);
-  db.update(guardianLink)
-    .set({ invitedAt: nowSeconds() })
-    .where(eq(guardianLink.applicantUserId, applicantUserId))
-    .run();
 }
 
 /**
@@ -284,31 +301,18 @@ export function loadApplicationView(userId: string): ApplicantApplication & {
     }
   }
 
-  // Parent-initiated flows: the guardian_link exists before the applicant
-  // ever touches §2. Pre-fill the guardian_email and guardian_relationship
-  // from the link so the applicant sees who's already tied to them.
-  const link = db
-    .select({
-      guardianUserId: guardianLink.guardianUserId,
-      relationship: guardianLink.relationship,
-    })
-    .from(guardianLink)
-    .where(eq(guardianLink.applicantUserId, userId))
-    .get();
-  if (link) {
+  // Parent-initiated flows: the guardian is named on the application before
+  // the applicant ever touches §2. Show who's already tied to them.
+  const g = guardianForApplication(app.id);
+  if (g) {
     if (typeof responses['guardian_email'] !== 'string' || !responses['guardian_email']) {
-      const g = db
-        .select({ email: user.email })
-        .from(user)
-        .where(eq(user.id, link.guardianUserId))
-        .get();
-      if (g) responses['guardian_email'] = g.email;
+      responses['guardian_email'] = g.email;
     }
     if (
-      typeof responses['guardian_relationship'] !== 'string' ||
-      !responses['guardian_relationship']
+      g.relationship &&
+      (typeof responses['guardian_relationship'] !== 'string' || !responses['guardian_relationship'])
     ) {
-      responses['guardian_relationship'] = link.relationship;
+      responses['guardian_relationship'] = g.relationship;
     }
   }
 
@@ -335,7 +339,7 @@ export async function upsertResponses(
   assertAcceptingDraft(app);
   const now = nowSeconds();
 
-  const guardianAction = decideGuardianAction(userId, incoming);
+  const guardianAction = decideGuardianAction(userId, app.id, incoming);
   if (guardianAction.kind === 'reject') {
     throw new GuardianEmailLocked(guardianAction.reason);
   }
@@ -387,7 +391,7 @@ export async function upsertResponses(
 
   if (guardianAction.kind === 'invite') {
     // Fire outside the DB transaction — sending email is async and slow.
-    await maybeSendGuardianInvite(userId, guardianAction);
+    await maybeSendGuardianInvite(userId, app.id, guardianAction);
   }
 
   return { updatedAt: now };
@@ -395,7 +399,7 @@ export async function upsertResponses(
 
 type GuardianDecision =
   | { kind: 'noop' }
-  | { kind: 'reject'; reason: 'accepted_locked' | 'same_as_applicant' }
+  | { kind: 'reject'; reason: 'guardian_started' | 'same_as_applicant' }
   | {
       kind: 'invite';
       guardianEmail: string;
@@ -403,8 +407,18 @@ type GuardianDecision =
       relationship: 'parent' | 'guardian' | 'other';
     };
 
+/**
+ * What saving guardian fields on `applicationId` should do.
+ *
+ * The guardian is per application, so the student may name a different
+ * guardian — for a new term, or to fix a typo — right up until the named
+ * guardian has started on THIS application (see guardianHasStarted). After
+ * that the email is locked: switching then would hand a half-signed consent
+ * to someone else.
+ */
 function decideGuardianAction(
   applicantUserId: string,
+  applicationId: string,
   incoming: Record<string, unknown>,
 ): GuardianDecision {
   if (
@@ -416,85 +430,148 @@ function decideGuardianAction(
   }
 
   const nextEmail = normalizeStr(incoming['guardian_email']);
-  const nextName = normalizeStr(incoming['guardian_name']);
-  const nextRel = normalizeStr(incoming['guardian_relationship']);
-
-  const existingLink = db
-    .select()
-    .from(guardianLink)
-    .where(eq(guardianLink.applicantUserId, applicantUserId))
-    .get();
+  // Editing only the name or relationship: saved as a plain response, no invite.
+  if (nextEmail === undefined) return { kind: 'noop' };
+  const normalized = nextEmail.toLowerCase();
+  // Clearing the box never un-names a guardian; it is just an empty answer.
+  if (normalized === '') return { kind: 'noop' };
 
   const applicant = db.select().from(user).where(eq(user.id, applicantUserId)).get();
-  const applicantEmail = applicant?.email ?? '';
-
-  // If applicant is just editing the name or relationship (no email), the
-  // link may need a relationship update but we don't reinvite.
-  if (nextEmail === undefined) {
-    // Nothing to invite; caller will still save the plain response.
-    return { kind: 'noop' };
-  }
-
-  const normalized = nextEmail.toLowerCase();
-
-  if (normalized === '' && !existingLink) {
-    // Applicant cleared the email but no link exists — nothing to do.
-    return { kind: 'noop' };
-  }
-  if (normalized === applicantEmail.toLowerCase()) {
+  if (normalized === (applicant?.email ?? '').toLowerCase()) {
     return { kind: 'reject', reason: 'same_as_applicant' };
   }
-  if (existingLink && existingLink.acceptedAt !== null) {
-    // Guardian already accepted; email is locked. Same email is fine (no-op).
-    const currentGuardian = db
-      .select()
-      .from(user)
-      .where(eq(user.id, existingLink.guardianUserId))
-      .get();
-    if (currentGuardian && currentGuardian.email === normalized) {
-      return { kind: 'noop' };
-    }
-    return { kind: 'reject', reason: 'accepted_locked' };
+
+  const current = guardianForApplication(applicationId);
+  if (current && current.email === normalized) {
+    // Same guardian. Nudge them again only if they have never accepted;
+    // maybeSendGuardianInvite rate-limits that.
+    if (current.acceptedAt !== null) return { kind: 'noop' };
+  } else if (current && guardianHasStarted(applicationId)) {
+    return { kind: 'reject', reason: 'guardian_started' };
   }
 
-  const relationship = normalizeRelationship(nextRel);
-  const finalName = nextName ?? '';
   return {
     kind: 'invite',
     guardianEmail: normalized,
-    guardianName: finalName,
-    relationship,
+    guardianName: normalizeStr(incoming['guardian_name']) ?? '',
+    relationship: normalizeRelationship(normalizeStr(incoming['guardian_relationship'])),
   };
 }
 
-const INVITE_RATE_LIMIT_SECONDS = 60 * 60 * 24; // 1 invite per 24h per link
+/**
+ * Whether the guardian named on this application has done anything on it:
+ * signed, uploaded aid documents, completed their part, or signed an
+ * agreement. Accepting an invite (perhaps for an earlier term) does not
+ * count — that is what lets a returning family name someone new.
+ */
+export function guardianHasStarted(applicationId: string): boolean {
+  const app = db
+    .select({ g: application.guardianUserId, done: application.guardianSubmittedAt })
+    .from(application)
+    .where(eq(application.id, applicationId))
+    .get();
+  if (!app?.g) return false;
+  if (app.done !== null) return true;
 
+  const sig = db
+    .select({ value: applicationResponse.value })
+    .from(applicationResponse)
+    .where(
+      and(
+        eq(applicationResponse.applicationId, applicationId),
+        eq(applicationResponse.questionKey, 'guardian_signature'),
+      ),
+    )
+    .get();
+  if (sig) {
+    try {
+      const v: unknown = JSON.parse(sig.value);
+      if (typeof v === 'string' ? v.trim() !== '' : v !== null) return true;
+    } catch {
+      if (sig.value.trim() !== '') return true;
+    }
+  }
+
+  const aidDoc = db
+    .select({ id: applicationFile.id })
+    .from(applicationFile)
+    .where(
+      and(
+        eq(applicationFile.applicationId, applicationId),
+        eq(applicationFile.kind, 'aid_doc'),
+        eq(applicationFile.uploadedByUserId, app.g),
+      ),
+    )
+    .get();
+  if (aidDoc) return true;
+
+  const agreed = db
+    .select({ id: agreementSignature.id })
+    .from(agreementSignature)
+    .where(
+      and(
+        eq(agreementSignature.applicationId, applicationId),
+        eq(agreementSignature.signerKind, 'guardian'),
+      ),
+    )
+    .get();
+  return agreed !== undefined;
+}
+
+const INVITE_RATE_LIMIT_SECONDS = 60 * 60 * 24; // 1 invite per 24h per guardian
+
+/**
+ * Name `action.guardianEmail` as this application's guardian and invite them.
+ * Creates the (student, guardian) link if this is a guardian the student has
+ * not named before; an earlier term's guardian keeps their own link, and
+ * their own application.
+ */
 async function maybeSendGuardianInvite(
   applicantUserId: string,
+  applicationId: string,
   action: Extract<GuardianDecision, { kind: 'invite' }>,
 ): Promise<void> {
   const now = nowSeconds();
+  const current = guardianForApplication(applicationId);
+  if (
+    current &&
+    current.email === action.guardianEmail &&
+    current.invitedAt !== null &&
+    now - current.invitedAt < INVITE_RATE_LIMIT_SECONDS
+  ) {
+    // Don't spam the parent with fresh magic links every keystroke.
+    return;
+  }
+
   const { guardianUserId } = await requestGuardianInvite(
     action.guardianEmail,
     action.guardianName,
   );
+
   const existing = db
     .select()
     .from(guardianLink)
-    .where(eq(guardianLink.applicantUserId, applicantUserId))
+    .where(
+      and(
+        eq(guardianLink.applicantUserId, applicantUserId),
+        eq(guardianLink.guardianUserId, guardianUserId),
+      ),
+    )
     .get();
 
-  if (!existing) {
-    // If this email is already an established guardian (they've accepted a
-    // prior invite — for a sibling, or previously for this same applicant),
-    // don't force them through the sign-in interstitial again. Mark the new
-    // link accepted at creation.
+  if (existing) {
+    db.update(guardianLink)
+      .set({ relationship: action.relationship, invitedAt: now })
+      .where(eq(guardianLink.id, existing.id))
+      .run();
+  } else {
+    // If this email is already an established guardian (for a sibling, say),
+    // don't force them through the sign-in interstitial again.
     const alreadyGuardian = db
       .select({ userId: userRole.userId })
       .from(userRole)
       .where(and(eq(userRole.userId, guardianUserId), eq(userRole.role, 'guardian')))
       .get();
-
     db.insert(guardianLink)
       .values({
         id: nanoid(),
@@ -506,31 +583,11 @@ async function maybeSendGuardianInvite(
         createdAt: now,
       })
       .run();
-    return;
   }
 
-  // Existing link. Repoint to the (possibly new) guardian user.
-  const isNewGuardian = existing.guardianUserId !== guardianUserId;
-  const withinRateLimit =
-    !isNewGuardian &&
-    existing.invitedAt !== null &&
-    now - existing.invitedAt < INVITE_RATE_LIMIT_SECONDS;
-
-  if (withinRateLimit) {
-    // Don't spam the parent with fresh magic links every keystroke; keep the
-    // link row intact.
-    return;
-  }
-
-  db.update(guardianLink)
-    .set({
-      guardianUserId,
-      relationship: action.relationship,
-      invitedAt: now,
-      // If we switched guardians, reset acceptance state.
-      ...(isNewGuardian ? { acceptedAt: null } : {}),
-    })
-    .where(eq(guardianLink.applicantUserId, applicantUserId))
+  db.update(application)
+    .set({ guardianUserId, updatedAt: now })
+    .where(eq(application.id, applicationId))
     .run();
 }
 
@@ -548,7 +605,7 @@ function normalizeRelationship(v: string | undefined): 'parent' | 'guardian' | '
 }
 
 export class GuardianEmailLocked extends Error {
-  constructor(public reason: 'accepted_locked' | 'same_as_applicant') {
+  constructor(public reason: 'guardian_started' | 'same_as_applicant') {
     super(`guardian_email rejected: ${reason}`);
   }
 }

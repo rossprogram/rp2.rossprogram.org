@@ -31,7 +31,7 @@ for (const [name, slug, section, cohort, mode] of people) {
     { userId: gid, role: 'guardian', grantedAt: now() },
   ]).run();
   db.insert(s.application).values({
-    id: appId, applicantUserId: sid, status: 'enrolled', createdAt: now(), updatedAt: now(),
+    id: appId, applicantUserId: sid, guardianUserId: gid, status: 'enrolled', createdAt: now(), updatedAt: now(),
   }).run();
   db.insert(s.applicationResponse).values({
     applicationId: appId, questionKey: 'student_legal_name',

@@ -5,7 +5,9 @@ import {
   startApplication,
   submitApplication,
 } from '../../api/client';
+import { keepEssay } from '../../api/client';
 import type { ApplicationView } from '../../api/client';
+import { questionByKey } from '@rp2/shared';
 
 const KEY = ['application'] as const;
 
@@ -27,6 +29,11 @@ export function useSaveResponses() {
             }
           : prev,
       );
+      // Saving an essay also updates the server-kept essay_choices record
+      // ("write a new answer"), which only a refetch brings back.
+      if (Object.keys(variables).some((k) => questionByKey(k)?.reusable)) {
+        void qc.invalidateQueries({ queryKey: KEY });
+      }
     },
   });
 }
@@ -52,5 +59,14 @@ export function useStartApplication() {
       qc.setQueryData<ApplicationView>(KEY, view);
       void qc.invalidateQueries({ queryKey: ['files'] });
     },
+  });
+}
+
+/** Keep an earlier essay answer; the server copies the text across. */
+export function useKeepEssay() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => keepEssay(key),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: KEY }),
   });
 }

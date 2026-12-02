@@ -1,5 +1,11 @@
 import { useMemo, useRef, useState, useEffect } from 'react';
-import type { Question } from '@rp2/shared';
+import {
+  availabilityHours,
+  hasContinuousBlock,
+  termByKey,
+  type Question,
+  type TermKey,
+} from '@rp2/shared';
 
 type Slot = { weekday: number; startMin: number; endMin: number };
 
@@ -8,7 +14,22 @@ type Props = {
   value: unknown;
   disabled?: boolean | undefined;
   onSave: (value: unknown) => void;
+  /** The applicant's stated zone, confirmed earlier in this section. */
+  timezone?: string | undefined;
+  /** The term applied to: decides the meeting-format sentence. */
+  term?: TermKey | undefined;
 };
+
+/** "Each week has one 2-hour problem session and one office hours session…" */
+function formatSentence(term: TermKey): string {
+  const t = termByKey(term);
+  const hours = t.problemSessionMinutes / 60;
+  const length = Number.isInteger(hours) ? `${hours}-hour` : `${t.problemSessionMinutes}-minute`;
+  const base = `Each week has one ${length} problem session and one office hours session.`;
+  return t.oralQuiz
+    ? `${base} Every other week there’s also a ${t.oralQuiz.minutes}-minute group oral quiz (${t.oralQuiz.count} in total).`
+    : base;
+}
 
 // 30-min slots from 6:00 to 24:00 = 36 slots
 const SLOT_MIN = 30;
@@ -82,7 +103,7 @@ function formatHour(min: number): string {
   return `${h12}${suffix}`;
 }
 
-export function AvailabilityGrid({ question, value, disabled, onSave }: Props) {
+export function AvailabilityGrid({ question, value, disabled, onSave, timezone, term }: Props) {
   const parsed = useMemo(() => parseRanges(value), [value]);
   const [grid, setGrid] = useState<boolean[][]>(parsed);
   useEffect(() => setGrid(parsed), [parsed]);
@@ -137,6 +158,12 @@ export function AvailabilityGrid({ question, value, disabled, onSave }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDragging, grid]);
 
+  // Live, from the grid being edited rather than the last save.
+  const current = gridToRanges(grid);
+  const hours = availabilityHours(current);
+  const needed = term ? termByKey(term).problemSessionMinutes : null;
+  const fitsSession = needed === null || hasContinuousBlock(current, needed);
+
   const hourMarks: number[] = [];
   for (let m = DAY_START_MIN; m <= DAY_END_MIN; m += 120) hourMarks.push(m);
 
@@ -148,6 +175,25 @@ export function AvailabilityGrid({ question, value, disabled, onSave }: Props) {
       </div>
       {question.help && (
         <div className="block text-muted text-sm italic mt-1">{question.help}</div>
+      )}
+
+      {term && (
+        <div className="mt-4 border-l-4 border-accent bg-accent-soft/50 px-4 py-3 text-ink">
+          <p className="mb-2">
+            Please select every time you could realistically attend, not just the
+            times you&rsquo;d prefer. We build our course sections around
+            applicants&rsquo; availability, so{' '}
+            <b>the more times you give us, the more likely we can place you in a course.</b>
+          </p>
+          <p className="mb-0">{formatSentence(term)}</p>
+        </div>
+      )}
+
+      {timezone && (
+        <p className="text-sm text-muted mt-3 mb-0">
+          Times below are in <span className="font-mono">{timezone}</span>, the time
+          zone you gave above.
+        </p>
       )}
 
       <div className="mt-4 select-none">
@@ -227,9 +273,22 @@ export function AvailabilityGrid({ question, value, disabled, onSave }: Props) {
         <p className="text-muted italic text-sm mt-2">
           Click or drag to select the times you can attend a live session.
         </p>
+        <p className="text-ink mt-2 mb-0" aria-live="polite">
+          You&rsquo;ve selected <b>{formatHours(hours)}</b> per week.
+        </p>
+        {hours > 0 && !fitsSession && needed !== null && (
+          <p className="text-error text-sm mt-1 mb-0" role="alert">
+            None of your times fit a {needed / 60}-hour problem session. Please add
+            some longer blocks.
+          </p>
+        )}
       </div>
     </div>
   );
+}
+
+function formatHours(h: number): string {
+  return `${h} ${h === 1 ? 'hour' : 'hours'}`;
 }
 
 function RequiredMark() {

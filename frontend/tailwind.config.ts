@@ -15,6 +15,9 @@ const config: Config = {
           hover: '#0F3D22',
           soft: '#DBE9DE',
         },
+        // Errors and warnings. Long used as `text-error` in admin pages
+        // before it existed here, so those rendered in plain ink.
+        error: '#9B1C1C',
       },
       fontFamily: {
         serif: ['"Computer Modern Serif"', '"Latin Modern Roman"', 'Georgia', 'serif'],

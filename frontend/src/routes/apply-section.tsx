@@ -7,8 +7,18 @@ import { SectionHeading } from '../components/Layout';
 import { SavedIndicator } from '../features/applicant/SavedIndicator';
 import { SectionNav, nextSectionSlug } from '../features/applicant/SectionNav';
 import { Field, RequiredMark } from '../features/applicant/Field';
-import { useApplication, useSaveResponses } from '../features/applicant/useApplication';
-import { APPLICATIONS_OPEN, sectionBySlug, questionsInSection } from '@rp2/shared';
+import {
+  useApplication,
+  useKeepEssay,
+  useSaveResponses,
+} from '../features/applicant/useApplication';
+import {
+  APPLICATIONS_OPEN,
+  readEssayChoices,
+  sectionBySlug,
+  questionsInSection,
+} from '@rp2/shared';
+import { buildFormContext } from '../features/applicant/formContext';
 
 async function ensureAuthAndSection({
   context,
@@ -45,12 +55,20 @@ function SectionPage() {
     queryFn: async () => (await listFiles()).files,
   });
   const save = useSaveResponses();
+  const keep = useKeepEssay();
 
   const section = useMemo(() => sectionBySlug(slug)!, [slug]);
-  const questions = useMemo(() => questionsInSection(section.key), [section.key]);
+  const applicantType = q.data?.applicantType ?? null;
+  const questions = useMemo(
+    () => questionsInSection(section.key, applicantType),
+    [section.key, applicantType],
+  );
 
   const responses = q.data?.responses ?? {};
   const files = filesQuery.data ?? [];
+  const ctx = buildFormContext(q.data, files);
+  const choices = readEssayChoices(responses);
+  const offersKeep = questions.some((x) => ctx.previousAnswers[x.key]);
   const locked =
     q.data?.status !== undefined &&
     q.data.status !== 'draft' &&
@@ -75,7 +93,7 @@ function SectionPage() {
         </div>
         <SectionNav
           responses={responses}
-          files={files}
+          ctx={ctx}
           currentSection={section.key}
         />
       </aside>
@@ -87,6 +105,14 @@ function SectionPage() {
         </p>
 
         <div className="mt-8 prose-mm">
+          {offersKeep && (
+            <p className="mb-8 border-l-4 border-accent bg-accent-soft/50 px-4 py-3 text-ink">
+              If anything has changed since you last applied (new courses,
+              competitions, projects, things you&rsquo;ve been reading), we
+              recommend updating your answers. Reviewers can see whether an answer
+              was reused.
+            </p>
+          )}
           {questions.map((question) => {
             const perFieldLocked =
               question.key === 'guardian_email' && guardianEmailLocked;
@@ -97,6 +123,22 @@ function SectionPage() {
                   value={responses[question.key]}
                   disabled={!!locked || save.isPending || perFieldLocked}
                   onSave={(value) => save.mutate({ [question.key]: value })}
+                  extras={{
+                    completedCourses: ctx.completedCourses,
+                    timezone:
+                      typeof responses['student_timezone'] === 'string'
+                        ? (responses['student_timezone'] as string)
+                        : undefined,
+                    term: q.data?.applicationTerm,
+                    essay: ctx.previousAnswers[question.key]
+                      ? {
+                          previous: ctx.previousAnswers[question.key]!,
+                          choice: choices[question.key],
+                          onKeep: () => keep.mutate(question.key),
+                          keeping: keep.isPending,
+                        }
+                      : undefined,
+                  }}
                 />
                 {perFieldLocked && (
                   <p className="text-muted italic text-sm -mt-6 mb-8">

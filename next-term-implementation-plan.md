@@ -274,8 +274,31 @@ comes after offers, and section rows are already term-keyed).
 - Not yet visually checked in a browser (applications are closed, so the
   card never renders); that's part of the end-of-Phase-1 walkthrough.
 
-### Not done yet from steps 2-3
-- The "confirm or edit" step for prefilled details (UI, step 3).
+## Step 3 status: form done, aid-doc reuse and submit lock remaining
+
+Done (server + UI, checked in a browser as a returning student):
+- Paths per question; returning students get R1/R2/program feedback plus the
+  full form, returning applicants get "What has changed".
+- "I have checked these details" boxes under prefilled details and guardian.
+- Keep-or-rewrite on six essays: earlier answer shown read-only, neither
+  option preselected, "Start from my old answer", server-side keep with the
+  source application recorded (`essay_choices`). Prompt versions pinned by
+  test; "why this course" never reusable.
+- Course ranking by rank pickers; completed courses shown "Already
+  completed" and refused by the server.
+- Availability: highlighted guidance (term-aware, mentions the oral quiz),
+  time zone shown, live hours counter, 2-hour warning; required.
+- Completion rules shared (`shared/form.ts`) and enforced at submit.
+- "You won't be able to change your application after submitting." above
+  Submit (the lock itself is still the open question below).
+- Added the missing `error` colour to the Tailwind theme: `text-error` was
+  used in admin pages but never defined, so errors rendered in plain ink.
+
+Remaining in step 3:
+- Financial-aid document reuse on the guardian side.
+- Locking at submit (open question: guardian-email exception).
+- DOB isn't shown for confirmation (it lives on the account, collected at
+  first sign-in, and there's no edit path).
 
 ## Per-application guardians: done
 

@@ -1,20 +1,52 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Question } from '@rp2/shared';
-import { isRenderable } from '@rp2/shared';
+import type { EssayChoice, PreviousAnswer, Question, TermKey } from '@rp2/shared';
+import { isRenderable, termLabel } from '@rp2/shared';
 import { SignatureField } from './fields/SignatureField';
 import { RankedList } from './fields/RankedList';
 import { AvailabilityGrid } from './fields/AvailabilityGrid';
 import { FileUploadField } from './fields/FileUploadField';
+
+/** What some fields need beyond their own answer. */
+export type FieldExtras = {
+  /** Course keys already taken: shown, but not rankable. */
+  completedCourses?: readonly string[];
+  /** The applicant's stated time zone, shown above the availability grid. */
+  timezone?: string | undefined;
+  /** The term being applied to, for the availability copy. */
+  term?: TermKey | undefined;
+  /** A keepable earlier answer to this essay, and what was chosen so far. */
+  essay?:
+    | {
+        previous: PreviousAnswer;
+        choice: EssayChoice | undefined;
+        onKeep: () => void;
+        keeping: boolean;
+      }
+    | undefined;
+};
 
 type Props = {
   question: Question;
   value: unknown;
   disabled?: boolean | undefined;
   onSave: (value: unknown) => void;
+  extras?: FieldExtras | undefined;
 };
 
-export function Field({ question, value, disabled, onSave }: Props) {
+export function Field({ question, value, disabled, onSave, extras }: Props) {
   if (!isRenderable(question)) return <ComingSoon question={question} />;
+
+  if (question.type === 'long_text' && extras?.essay) {
+    return (
+      <EssayChoiceField
+        question={question}
+        value={value}
+        disabled={disabled}
+        onSave={onSave}
+        essay={extras.essay}
+      />
+    );
+  }
 
   switch (question.type) {
     case 'short_text':
@@ -40,9 +72,28 @@ export function Field({ question, value, disabled, onSave }: Props) {
     case 'multi_select':
       return <MultiSelect question={question} value={value} disabled={disabled} onSave={onSave} />;
     case 'ranked':
-      return <RankedList question={question} value={value} disabled={disabled} onSave={onSave} />;
+      return (
+        <RankedList
+          question={question}
+          value={value}
+          disabled={disabled}
+          onSave={onSave}
+          completed={extras?.completedCourses ?? []}
+        />
+      );
     case 'availability_grid':
-      return <AvailabilityGrid question={question} value={value} disabled={disabled} onSave={onSave} />;
+      return (
+        <AvailabilityGrid
+          question={question}
+          value={value}
+          disabled={disabled}
+          onSave={onSave}
+          timezone={extras?.timezone}
+          term={extras?.term}
+        />
+      );
+    case 'confirm':
+      return <ConfirmBox question={question} value={value} disabled={disabled} onSave={onSave} />;
     case 'file_upload':
       return <FileUploadField question={question} disabled={disabled} />;
     case 'signature':
@@ -258,6 +309,25 @@ function allTimezones(): readonly string[] {
 }
 
 function LongText({ question, value, disabled, onSave }: Props) {
+  return (
+    <Wrapper question={question}>
+      <Essay value={value} disabled={disabled} onSave={onSave} />
+    </Wrapper>
+  );
+}
+
+/** The essay box itself: autosizing, saved on blur, with a word count. */
+function Essay({
+  value,
+  disabled,
+  onSave,
+  autoFocus,
+}: {
+  value: unknown;
+  disabled?: boolean | undefined;
+  onSave: (value: unknown) => void;
+  autoFocus?: boolean;
+}) {
   const [local, setLocal] = useState(stringify(value));
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -267,8 +337,9 @@ function LongText({ question, value, disabled, onSave }: Props) {
     autosize(ref.current);
   }, [local]);
   return (
-    <Wrapper question={question}>
+    <>
       <textarea
+        autoFocus={autoFocus}
         ref={ref}
         className="field-input font-serif leading-relaxed py-3"
         rows={4}
@@ -284,7 +355,107 @@ function LongText({ question, value, disabled, onSave }: Props) {
       <div className="text-muted text-xs mt-1 flex justify-end tabular-nums">
         {wordCount(local)} {wordCount(local) === 1 ? 'word' : 'words'}
       </div>
-    </Wrapper>
+    </>
+  );
+}
+
+/**
+ * A returning applicant's essay: their earlier answer, read-only, and an
+ * explicit choice to keep it or write a new one. Neither is preselected.
+ * "Keep" is done by the server, which copies the old text itself; writing
+ * anything here records the answer as new.
+ */
+function EssayChoiceField({
+  question,
+  value,
+  disabled,
+  onSave,
+  essay,
+}: Props & { essay: NonNullable<FieldExtras['essay']> }) {
+  const mode = essay.choice?.mode;
+  const name = `${question.key}-choice`;
+  return (
+    <div className="mb-10">
+      <div className="block text-ink leading-snug">
+        {question.prompt}
+        {question.required && <RequiredMark />}
+      </div>
+      {question.help && (
+        <div className="block text-muted text-sm italic mt-1">{question.help}</div>
+      )}
+
+      <figure className="mt-3 border-l-2 border-rule pl-4">
+        <figcaption className="smallcaps text-muted text-xs mb-1">
+          Your answer from {termLabel(essay.previous.term)}
+        </figcaption>
+        <blockquote className="font-serif text-ink/80 whitespace-pre-wrap m-0">
+          {essay.previous.text}
+        </blockquote>
+      </figure>
+
+      <div className="mt-4 space-y-2">
+        <label className="flex items-baseline gap-3 cursor-pointer">
+          <input
+            type="radio"
+            name={name}
+            checked={mode === 'keep'}
+            disabled={disabled || essay.keeping}
+            onChange={() => essay.onKeep()}
+            className="accent-accent shrink-0 translate-y-[2px]"
+          />
+          <span>Keep my previous answer</span>
+        </label>
+        <label className="flex items-baseline gap-3 cursor-pointer">
+          <input
+            type="radio"
+            name={name}
+            checked={mode === 'new'}
+            disabled={disabled}
+            // An empty save records the choice; the box opens below.
+            onChange={() => onSave('')}
+            className="accent-accent shrink-0 translate-y-[2px]"
+          />
+          <span>Write a new answer</span>
+        </label>
+      </div>
+
+      {mode === 'new' && (
+        <div className="mt-4">
+          {stringify(value).trim() === '' && (
+            <button
+              type="button"
+              className="text-accent hover:underline text-sm mb-2"
+              disabled={disabled}
+              onClick={() => onSave(essay.previous.text)}
+            >
+              Start from my old answer
+            </button>
+          )}
+          <Essay value={value} disabled={disabled} onSave={onSave} autoFocus />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ConfirmBox({ question, value, disabled, onSave }: Props) {
+  return (
+    <div className="mb-8 border border-rule bg-accent-soft/40 px-4 py-3">
+      <label className="flex items-baseline gap-3 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={value === true}
+          disabled={disabled}
+          onChange={(e) => onSave(e.target.checked)}
+          className="accent-accent shrink-0 translate-y-[2px]"
+        />
+        <span className="text-ink">
+          {question.prompt}
+          {question.required && <RequiredMark />}
+        </span>
+      </label>
+      {question.help && <p className="text-muted text-sm italic mt-1 mb-0 ml-7">{question.help}</p>}
+    </div>
   );
 }
 

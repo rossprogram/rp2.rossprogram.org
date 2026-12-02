@@ -1,20 +1,19 @@
 import { Link } from '@tanstack/react-router';
-import type { Question, SectionKey } from '@rp2/shared';
-import { SECTIONS, QUESTIONS, isRenderable } from '@rp2/shared';
-import type { ApplicationFile } from '../../api/client';
+import type { FormContext, SectionKey } from '@rp2/shared';
+import { SECTIONS, isAnswered, isRenderable, missingRequired, questionsInSection } from '@rp2/shared';
 
 type Props = {
   responses: Record<string, unknown>;
-  files: readonly ApplicationFile[];
+  ctx: FormContext;
   currentSection?: SectionKey;
 };
 
-export function SectionNav({ responses, files, currentSection }: Props) {
+export function SectionNav({ responses, ctx, currentSection }: Props) {
   return (
     <nav aria-label="Application sections" className="text-sm">
       <ol className="space-y-1">
         {SECTIONS.map((s) => {
-          const progress = sectionProgress(s.key, responses, files);
+          const progress = sectionProgress(s.key, responses, ctx);
           const active = s.key === currentSection;
           return (
             <li key={s.key}>
@@ -49,17 +48,13 @@ type Progress = 'empty' | 'partial' | 'complete';
 export function sectionProgress(
   section: SectionKey,
   responses: Record<string, unknown>,
-  files: readonly ApplicationFile[],
+  ctx: FormContext,
 ): Progress {
-  const renderable = QUESTIONS.filter(
-    (q) => q.section === section && isRenderable(q),
-  );
+  const renderable = questionsInSection(section, ctx.applicantType).filter(isRenderable);
   if (renderable.length === 0) return 'empty';
   const requiredRenderable = renderable.filter((q) => q.required);
-  const filledRequired = requiredRenderable.filter((q) =>
-    hasAnswer(q, responses, files),
-  );
-  const anyFilled = renderable.some((q) => hasAnswer(q, responses, files));
+  const filledRequired = requiredRenderable.filter((q) => isAnswered(q, responses, ctx));
+  const anyFilled = renderable.some((q) => isAnswered(q, responses, ctx));
 
   if (
     requiredRenderable.length > 0 &&
@@ -69,25 +64,6 @@ export function sectionProgress(
   }
   if (anyFilled) return 'partial';
   return 'empty';
-}
-
-function hasAnswer(
-  q: Question,
-  responses: Record<string, unknown>,
-  files: readonly ApplicationFile[],
-): boolean {
-  if (q.type === 'file_upload') {
-    return files.some((f) => f.kind === q.kind);
-  }
-  return hasValue(responses[q.key]);
-}
-
-function hasValue(v: unknown): boolean {
-  if (v === undefined || v === null) return false;
-  if (typeof v === 'string') return v.trim().length > 0;
-  if (Array.isArray(v)) return v.length > 0;
-  if (typeof v === 'object') return Object.keys(v as object).length > 0;
-  return true;
 }
 
 function ProgressDot({ state }: { state: Progress }) {
@@ -117,19 +93,18 @@ export function nextSectionSlug(current: SectionKey): string | null {
 
 export function firstIncompleteSlug(
   responses: Record<string, unknown>,
-  files: readonly ApplicationFile[],
+  ctx: FormContext,
 ): string {
   for (const s of SECTIONS) {
-    if (sectionProgress(s.key, responses, files) !== 'complete') return s.slug;
+    if (sectionProgress(s.key, responses, ctx) !== 'complete') return s.slug;
   }
   return SECTIONS[0]!.slug;
 }
 
+/** The same rule the server applies at submit. */
 export function allRenderableRequiredComplete(
   responses: Record<string, unknown>,
-  files: readonly ApplicationFile[],
+  ctx: FormContext,
 ): boolean {
-  return QUESTIONS.filter((q: Question) => q.required && isRenderable(q)).every((q) =>
-    hasAnswer(q, responses, files),
-  );
+  return missingRequired(responses, ctx).length === 0;
 }

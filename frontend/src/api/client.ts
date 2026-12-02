@@ -1,4 +1,4 @@
-import type { ApplicantType, TermKey } from '@rp2/shared';
+import type { ApplicantType, EssayChoice, PreviousAnswer, TermKey } from '@rp2/shared';
 
 export class ApiError extends Error {
   status: number;
@@ -83,6 +83,8 @@ export type ApplicationView = {
   /** True when this is an earlier term's application and the round is open. */
   canStartApplication: boolean;
   applicationTerm: TermKey;
+  /** Earlier essays this applicant may keep, by question key. */
+  previousAnswers: Record<string, PreviousAnswer>;
   submittedAt: number | null;
   updatedAt: number;
   responses: Record<string, unknown>;
@@ -91,6 +93,11 @@ export type ApplicationView = {
 
 export function fetchApplication(): Promise<ApplicationView> {
   return api.get<ApplicationView>('/api/application/me');
+}
+
+/** Keep the earlier answer to a reusable essay; the server copies it. */
+export function keepEssay(key: string): Promise<{ choice: EssayChoice }> {
+  return api.post(`/api/application/me/essays/${encodeURIComponent(key)}/keep`);
 }
 
 /** Begin (or reopen) the application for the open term. */

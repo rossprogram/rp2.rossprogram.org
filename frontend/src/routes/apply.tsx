@@ -2,10 +2,11 @@ import { useQuery } from '@tanstack/react-query';
 import { createRoute, Link, redirect } from '@tanstack/react-router';
 import { rootRoute } from './root';
 import { Prose } from '../components/Layout';
-import { fetchMe, fetchApplication, listFiles } from '../api/client';
+import { ApiError, fetchMe, fetchApplication, listFiles } from '../api/client';
+import { buildFormContext } from '../features/applicant/formContext';
 import { useApplication } from '../features/applicant/useApplication';
 import { SavedIndicator } from '../features/applicant/SavedIndicator';
-import { APPLICATIONS_OPEN, SECTIONS } from '@rp2/shared';
+import { APPLICATIONS_OPEN, SECTIONS, courseLabel, questionByKey, termLabel } from '@rp2/shared';
 import {
   sectionProgress,
   firstIncompleteSlug,
@@ -47,8 +48,17 @@ function ApplyIndex() {
   const responses = q.data?.responses ?? {};
   const files = filesQuery.data ?? [];
 
+  const ctx = buildFormContext(q.data, files);
   const canSubmit =
-    q.data?.status === 'draft' && allRenderableRequiredComplete(responses, files);
+    q.data?.status === 'draft' && allRenderableRequiredComplete(responses, ctx);
+  const pastCourses = q.data?.applicantType === 'returning_student' ? q.data.previousCoursesCompleted : [];
+  // The server re-checks at submit; if it disagrees, say which questions.
+  const missing =
+    submit.error instanceof ApiError &&
+    submit.error.status === 409 &&
+    (submit.error.body as { error?: string } | null)?.error === 'incomplete'
+      ? ((submit.error.body as { missing?: string[] }).missing ?? [])
+      : [];
 
   if (!APPLICATIONS_OPEN && q.data?.status === 'draft') return <ApplicationsClosed />;
 
@@ -61,7 +71,18 @@ function ApplyIndex() {
           saving={submit.isPending}
         />
       </div>
-      <h1 className="mb-4">Your application</h1>
+      <h1 className="mb-4">
+        Your {q.data ? termLabel(q.data.term) : ''} application
+      </h1>
+      {pastCourses.length > 0 && (
+        <p className="text-ink mb-4">
+          Welcome back. From our records, you took{' '}
+          {pastCourses
+            .map((c) => `${courseLabel(c.courseKey) ?? c.courseKey} (${termLabel(c.term)})`)
+            .join(', ')}
+          .
+        </p>
+      )}
       <p className="text-muted mb-6">
         Save your work at any time — everything you type autosaves. You can return
         to any section in any order before submitting.
@@ -78,7 +99,7 @@ function ApplyIndex() {
 
       <ol className="rule-t divide-y divide-rule">
         {SECTIONS.map((s) => {
-          const progress = sectionProgress(s.key, responses, files);
+          const progress = sectionProgress(s.key, responses, ctx);
           return (
             <li key={s.key} className="py-5">
               <Link
@@ -104,10 +125,24 @@ function ApplyIndex() {
 
       <hr />
 
+      <p className="text-ink mb-4">
+        You won&rsquo;t be able to change your application after submitting.
+      </p>
+      {missing.length > 0 && (
+        <div className="text-error text-sm mb-4" role="alert">
+          <p className="mb-1">These still need an answer:</p>
+          <ul className="mb-0">
+            {missing.map((k) => (
+              <li key={k}>{questionByKey(k)?.prompt ?? k}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="flex items-center justify-between">
         <Link
           to="/apply/$section"
-          params={{ section: firstIncompleteSlug(responses, files) }}
+          params={{ section: firstIncompleteSlug(responses, ctx) }}
           className="btn btn-primary no-underline"
         >
           Continue where I left off

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { AGREEMENT_KEYS, agreementsFor, type AgreementKey } from '@rp2/shared';
+import { AGREEMENT_KEYS, agreementsFor, discordOpensOn, type AgreementKey } from '@rp2/shared';
 import { requireAuth } from '../auth/session.js';
 import {
   AgreementError,
@@ -100,6 +100,8 @@ export async function registerAgreementRoutes(app: FastifyInstance): Promise<voi
       ...env,
       discord: {
         enabled: discordEnabled(),
+        /** 'YYYY-MM-DD' while this term's Discord has not opened yet, else null. */
+        opensOn: discordOpensOn(env.term),
         linked: link !== null,
         username: link?.discordUsername ?? null,
         joined: link?.joinedGuildAt != null,

@@ -46,6 +46,13 @@ export type Term = {
   officeHoursMinutes: number | null;
   /** Every-other-week group oral quiz, if the term has one. */
   oralQuiz: { minutes: number; count: number } | null;
+  /**
+   * First day ('YYYY-MM-DD', PROGRAM_TIMEZONE) that this term's students can
+   * join Discord or be given its roles. Null means no wait. Holding it back
+   * lets offers go out and tuition be paid without anyone being roled into a
+   * section before its channels are ready.
+   */
+  discordOpens: string | null;
 };
 
 export const TERMS: readonly Term[] = [
@@ -60,6 +67,7 @@ export const TERMS: readonly Term[] = [
     problemSessionMinutes: 90,
     officeHoursMinutes: 90,
     oralQuiz: null,
+    discordOpens: null,
   },
   {
     key: 'winter-2027',
@@ -74,11 +82,12 @@ export const TERMS: readonly Term[] = [
     // The spec says "one office hours session" and gives no length.
     officeHoursMinutes: null,
     oralQuiz: { minutes: 30, count: 5 },
+    discordOpens: '2027-01-01',
   },
 ];
 
 /** The term in class. See the comment at the top before changing it. */
-export const CURRENT_TERM_KEY: TermKey = 'fall-2026';
+export const CURRENT_TERM_KEY: TermKey = 'winter-2027';
 
 /** The term new applications are for. */
 export const APPLICATION_TERM_KEY: TermKey = 'winter-2027';
@@ -194,4 +203,20 @@ export function termWeeks(key: string): number {
   const t = TERMS.find((x) => x.key === key) ?? TERMS[0]!;
   const days = (Date.parse(`${t.end}T00:00:00Z`) - Date.parse(`${t.start}T00:00:00Z`)) / 86_400_000;
   return Math.round((days + 1) / 7) - t.breaks.length;
+}
+
+/**
+ * Whether students of `term` may join Discord and be given roles yet. Read
+ * per call, like applicationWindow(), so it opens on the day without a
+ * deploy.
+ */
+export function discordOpenFor(term: string, now: Date = new Date()): boolean {
+  const opens = TERMS.find((t) => t.key === term)?.discordOpens ?? null;
+  return opens === null || todayInProgramTimeZone(now) >= opens;
+}
+
+/** The day `term`'s Discord opens, if that is still in the future. */
+export function discordOpensOn(term: string, now: Date = new Date()): string | null {
+  const opens = TERMS.find((t) => t.key === term)?.discordOpens ?? null;
+  return opens !== null && todayInProgramTimeZone(now) < opens ? opens : null;
 }

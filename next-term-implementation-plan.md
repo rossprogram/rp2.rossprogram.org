@@ -234,7 +234,15 @@ comes after offers, and section rows are already term-keyed).
   fe50d48 deployed (migrations 0012-0016 applied); verified live.
 - Dec 2, 2026: APPLICATIONS_LAUNCHED = true committed. Applications close
   automatically at the end of Dec 14 (New York).
-- Still to do: switch CURRENT_TERM_KEY to winter-2027 after fall ends Dec 12;
+- Dec 24, 2026: applications reopened until Dec 27 (only the deadline moved).
+- Dec 24, 2026: CURRENT_TERM_KEY = 'winter-2027'. Winter's Discord is held
+  until 2027-01-01 (`discordOpens` in terms.ts), enforced inside syncMember,
+  so offers and payments can go out without anyone being roled early.
+  **Before Jan 1, must build:** per-term section/group roles (winter labels
+  repeat fall's, so today a winter TOPOLOGY-1 student would get fall's role
+  and channel) and the Alum role for past students. The gate opens on its
+  own that day.
+- Still to do:
   Phase 2 (duplicate-account check, unsubscribe link before any marketing
   email, Playwright tests).
 

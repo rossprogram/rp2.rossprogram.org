@@ -13,7 +13,8 @@ import {
   exchangeCode,
   verifyInteraction,
 } from '../integrations/discord/index.js';
-import { applicationIdForApplicant, isCleared } from '../services/agreements.js';
+import { applicationIdForApplicant, isCleared, termOf } from '../services/agreements.js';
+import { discordOpenFor } from '@rp2/shared';
 import {
   applicationForDiscordUser,
   saveLink,
@@ -149,6 +150,10 @@ export async function registerDiscordRoutes(app: FastifyInstance): Promise<void>
     // The gate. Enrolled AND fully signed, checked here rather than trusted
     // from the page that rendered the button.
     if (!isCleared(appId)) return reply.code(403).send({ error: 'not_cleared' });
+    // And not before the term's Discord opens (terms.ts, discordOpens).
+    if (!discordOpenFor(termOf(appId))) {
+      return reply.redirect(`${env.APP_URL}/agreements?discord=not_open`);
+    }
 
     return reply.redirect(authorizeUrl(rememberState(req.currentUser!.id), redirectUri()));
   });
@@ -168,6 +173,9 @@ export async function registerDiscordRoutes(app: FastifyInstance): Promise<void>
     const appId = applicationIdForApplicant(req.currentUser!.id);
     if (!appId || !isCleared(appId)) {
       return reply.redirect(`${env.APP_URL}/agreements?discord=not_cleared`);
+    }
+    if (!discordOpenFor(termOf(appId))) {
+      return reply.redirect(`${env.APP_URL}/agreements?discord=not_open`);
     }
 
     try {

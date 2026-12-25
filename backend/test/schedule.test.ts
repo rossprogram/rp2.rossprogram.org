@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   PROGRAM_TIMEZONE,
   normalizeTimeZone,
-  TERM_START,
+  termByKey,
   addDays,
   formatScheduleString,
   instantToWallClock,
@@ -13,6 +13,10 @@ import {
   wallClockToInstant,
   weekdayOf,
 } from '@rp2/shared';
+
+// These tests check real Fall 2026 data (its Thanksgiving break, the Nov 1
+// clock change), so they ask for fall explicitly, not the term in class.
+const FALL = termByKey('fall-2026');
 
 /*
  * Section times and the dates they fall on.
@@ -96,7 +100,7 @@ describe('reconstructing a section time from student-local strings', () => {
       { ref: 'h', local: 'Sun 19:30', timeZone: 'Asia/Rangoon' },
       { ref: 'i', local: 'Sun 21:00', timeZone: 'Asia/Hong_Kong' },
       { ref: 'j', local: 'Sun 21:00', timeZone: 'Asia/Singapore' },
-    ]);
+    ], FALL.start);
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -112,7 +116,7 @@ describe('reconstructing a section time from student-local strings', () => {
     const result = resolveSectionTime([
       { ref: 'ny', local: 'Fri 19:30', timeZone: 'America/New_York' },
       { ref: 'sg', local: 'Sat 07:30', timeZone: 'Asia/Singapore' },
-    ]);
+    ], FALL.start);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(formatScheduleString(result.weekday, result.minuteOfDay)).toBe('Fri 19:30');
@@ -128,7 +132,7 @@ describe('reconstructing a section time from student-local strings', () => {
       { ref: 'a', local: 'Sun 09:00', timeZone: 'America/New_York' },
       { ref: 'b', local: 'Sun 09:00', timeZone: 'America/New_York' },
       { ref: 'c', local: 'Sun 10:00', timeZone: 'America/New_York' },
-    ]);
+    ], FALL.start);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.reason).toBe('disagreement');
@@ -141,7 +145,7 @@ describe('reconstructing a section time from student-local strings', () => {
     const result = resolveSectionTime([
       { ref: 'ok', local: 'Sun 09:00', timeZone: 'America/New_York' },
       { ref: 'broken', local: 'Sun 21:00', timeZone: 'Asia/SingaporeSingapore' },
-    ]);
+    ], FALL.start);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     // The good row still resolves the section; the bad one is not silently counted.
@@ -154,7 +158,7 @@ describe('reconstructing a section time from student-local strings', () => {
     const result = resolveSectionTime([
       { ref: 'a', local: 'Sun 12:00', timeZone: 'America/New_York' },
       { ref: 'b', local: 'Sun 09:00', timeZone: 'America/Vancouver ' },
-    ]);
+    ], FALL.start);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.agreed).toBe(2);
@@ -165,7 +169,7 @@ describe('reconstructing a section time from student-local strings', () => {
     const result = resolveSectionTime([
       { ref: 'good', local: 'Sun 09:00', timeZone: 'America/New_York' },
       { ref: 'bad-zone', local: 'Sun 21:00', timeZone: 'Asia/SingaporeSingapore' },
-    ]);
+    ], FALL.start);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     // A bare "1 of 2 agree" is a mystery; the skipped list is a task.
@@ -174,7 +178,7 @@ describe('reconstructing a section time from student-local strings', () => {
   });
 
   it('reports when nothing is usable at all', () => {
-    const result = resolveSectionTime([{ ref: 'x', local: 'whenever', timeZone: 'Mars/Olympus' }]);
+    const result = resolveSectionTime([{ ref: 'x', local: 'whenever', timeZone: 'Mars/Olympus' }], FALL.start);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.reason).toBe('no_usable_rows');
@@ -193,7 +197,7 @@ describe('occurrences', () => {
    * the term, and the one inside the Thanksgiving break is dropped.
    */
   it('produces ten Sunday problem sessions, skipping the break', () => {
-    const occ = occurrencesFor(0, 9 * 60);
+    const occ = occurrencesFor(0, 9 * 60, { term: 'fall-2026' });
     expect(occ).toHaveLength(10);
     expect(occ[0]!.date).toBe('2026-09-27');
     expect(occ.map((o) => o.date)).not.toContain('2026-11-29');
@@ -201,7 +205,7 @@ describe('occurrences', () => {
   });
 
   it('produces ten Saturday office hours, skipping the break', () => {
-    const occ = occurrencesFor(6, 9 * 60);
+    const occ = occurrencesFor(6, 9 * 60, { term: 'fall-2026' });
     expect(occ).toHaveLength(10);
     expect(occ[0]!.date).toBe('2026-10-03');
     expect(occ.map((o) => o.date)).not.toContain('2026-11-28');
@@ -221,7 +225,7 @@ describe('occurrences', () => {
    * different UTC instant either side of November 1.
    */
   it('shifts UTC across the daylight-saving boundary', () => {
-    const occ = occurrencesFor(0, 9 * 60);
+    const occ = occurrencesFor(0, 9 * 60, { term: 'fall-2026' });
     const october = occ.find((o) => o.date === '2026-10-18')!;
     const november = occ.find((o) => o.date === '2026-11-08')!;
 
@@ -231,7 +235,7 @@ describe('occurrences', () => {
   });
 
   it('starts every occurrence at the right local time', () => {
-    for (const o of occurrencesFor(0, 9 * 60)) {
+    for (const o of occurrencesFor(0, 9 * 60, { term: 'fall-2026' })) {
       const wall = instantToWallClock(o.startsAt, PROGRAM_TIMEZONE);
       expect(wall.minuteOfDay).toBe(9 * 60);
       expect(wall.date).toBe(o.date);
@@ -247,7 +251,7 @@ describe('date helpers', () => {
   });
 
   it('knows the term anchors', () => {
-    expect(weekdayOf(TERM_START)).toBe(0); // Sunday
+    expect(weekdayOf(FALL.start)).toBe(0); // Sunday
     expect(weekdayOf('2026-12-12')).toBe(6); // Saturday
   });
 });

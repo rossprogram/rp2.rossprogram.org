@@ -24,7 +24,7 @@
  */
 
 import { PROGRAM_TIMEZONE } from './offers.js';
-import { CURRENT_TERM_KEY, termByKey, type TermKey } from './terms.js';
+import { CURRENT_TERM_KEY, TERMS, termByKey, type TermKey } from './terms.js';
 
 /* ==================== the term ==================== */
 
@@ -259,7 +259,7 @@ export function resolveSectionTime(
   if (phases.size > 1) {
     // Report every distinct time so a human can see which students are odd.
     for (const [phase, count] of [...phases].sort((a, b) => b[1] - a[1])) {
-      const asProgram = instantToWallClock(epochSundayPlus(phase), PROGRAM_TIMEZONE);
+      const asProgram = instantToWallClock(epochSundayPlus(phase, referenceDate), PROGRAM_TIMEZONE);
       detail.push(
         `${count} student(s) imply ${formatScheduleString(asProgram.weekday, asProgram.minuteOfDay)} ${PROGRAM_TIMEZONE}`,
       );
@@ -269,14 +269,17 @@ export function resolveSectionTime(
 
   const only = [...phases][0]!;
   const [phase, agreed] = only;
-  const wall = instantToWallClock(epochSundayPlus(phase), PROGRAM_TIMEZONE);
+  const wall = instantToWallClock(epochSundayPlus(phase, referenceDate), PROGRAM_TIMEZONE);
   return { ok: true, weekday: wall.weekday, minuteOfDay: wall.minuteOfDay, agreed, skipped: detail };
 }
 
-/** Turn a week phase back into a concrete instant during the term. */
-function epochSundayPlus(phase: number): number {
-  const termStartSunday = wallClockToInstant(TERM_START, 0, 'UTC');
-  return termStartSunday + phase;
+/**
+ * Turn a week phase back into a concrete instant in the reference week.
+ * Used to anchor on TERM_START whatever reference date the caller gave.
+ */
+function epochSundayPlus(phase: number, referenceDate: string): number {
+  const sunday = addDays(referenceDate, -weekdayOf(referenceDate));
+  return wallClockToInstant(sunday, 0, 'UTC') + phase;
 }
 
 /**
@@ -317,8 +320,11 @@ export function weekdayOf(date: string): number {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
 
-export function isBreakDate(date: string): boolean {
-  return TERM_BREAKS.some((b) => date >= b.from && date <= b.to);
+/** Whether `date` falls in one of `term`'s breaks (default: the term in class). */
+export function isBreakDate(date: string, term: string = TERM_KEY): boolean {
+  return (TERMS.find((t) => t.key === term) ?? CURRENT_TERM).breaks.some(
+    (b) => date >= b.from && date <= b.to,
+  );
 }
 
 export type Occurrence = { date: string; startsAt: number };
@@ -333,10 +339,12 @@ export type Occurrence = { date: string; startsAt: number };
 export function occurrencesFor(
   weekday: number,
   minuteOfDay: number,
-  opts: { from?: string; to?: string } = {},
+  /** `term` defaults to the term in class; from/to default to its dates. */
+  opts: { term?: string; from?: string; to?: string } = {},
 ): Occurrence[] {
-  const from = opts.from ?? TERM_START;
-  const to = opts.to ?? TERM_END;
+  const term = TERMS.find((t) => t.key === (opts.term ?? TERM_KEY)) ?? CURRENT_TERM;
+  const from = opts.from ?? term.start;
+  const to = opts.to ?? term.end;
   const out: Occurrence[] = [];
 
   let date = from;
@@ -344,7 +352,7 @@ export function occurrencesFor(
   while (date <= to && weekdayOf(date) !== weekday) date = addDays(date, 1);
 
   for (; date <= to; date = addDays(date, 7)) {
-    if (isBreakDate(date)) continue;
+    if (isBreakDate(date, term.key)) continue;
     out.push({ date, startsAt: wallClockToInstant(date, minuteOfDay, PROGRAM_TIMEZONE) });
   }
   return out;

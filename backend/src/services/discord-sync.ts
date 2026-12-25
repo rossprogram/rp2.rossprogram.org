@@ -22,6 +22,7 @@ import {
   sectionRoleKey,
   sectionRoleName,
   CURRENT_TERM_KEY,
+  discordOpenFor,
 } from '@rp2/shared';
 import { db } from '../db/client.js';
 import { application, discordLink, discordRole, offer, user } from '../db/schema.js';
@@ -35,7 +36,7 @@ import {
   removeMemberRole,
   setMemberNickname,
 } from '../integrations/discord/index.js';
-import { isCleared } from './agreements.js';
+import { isCleared, termOf } from './agreements.js';
 import { studentNamesFor } from './names.js';
 
 const now = (): number => Math.floor(Date.now() / 1000);
@@ -236,6 +237,13 @@ export async function syncMember(
   const dry = opts.dryRun === true;
   if (!isCleared(applicationId)) {
     return { status: 'skipped', reason: 'not_cleared' };
+  }
+  // Every path into Discord passes here: the Join button, the admin
+  // reconcile, and the re-sync after an offer publish. Gating only the button
+  // would still role a returning student, already in the server, into a
+  // section as soon as a publish touched their row.
+  if (!discordOpenFor(termOf(applicationId))) {
+    return { status: 'skipped', reason: 'discord_not_open' };
   }
   const desired = desiredStateFor(applicationId);
   if (!desired) return { status: 'skipped', reason: 'no_placement' };

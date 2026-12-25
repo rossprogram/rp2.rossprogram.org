@@ -25,6 +25,18 @@ const guild = {
   calls: [] as string[],
 };
 
+/*
+ * These fixtures are fall students in the term in class. What they test (how
+ * sync, rosters and chase lists treat that term's students) does not depend
+ * on which term it is, so the term in class is pinned to fall here rather
+ * than every fixture being rewritten each term. Discord is open for fall.
+ */
+vi.mock('@rp2/shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@rp2/shared')>()),
+  CURRENT_TERM_KEY: 'fall-2026',
+  TERM_KEY: 'fall-2026',
+}));
+
 vi.mock('../src/integrations/discord/index.js', () => ({
   discordEnabled: () => true,
   addMemberRole: vi.fn(async (id: string, roleId: string) => {

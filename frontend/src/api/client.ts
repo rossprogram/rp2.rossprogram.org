@@ -610,6 +610,8 @@ export type AgreementEnvelope = {
   theirs: Outstanding[];
   discord?: {
     enabled: boolean;
+    /** 'YYYY-MM-DD' while this term's Discord has not opened yet. */
+    opensOn?: string | null;
     linked: boolean;
     username: string | null;
     joined: boolean;

@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
-import { isPastDeadline } from '@rp2/shared';
+import { isPastDeadline, termLabel } from '@rp2/shared';
+import { termOf } from './agreements.js';
 import { db } from '../db/client.js';
 import {
   application,
@@ -65,7 +66,8 @@ export async function startCheckout(
     applicationId,
     amountCents: outstanding,
     customerEmail: actor.email,
-    description: `ℝℙ² tuition — ${summary?.courseLabel ?? 'Fall 2026'}`,
+    // The application's own term, never a hard-coded one.
+    description: `ℝℙ² ${termLabel(termOf(applicationId))} tuition${summary?.courseLabel ? ` — ${summary.courseLabel}` : ''}`,
     // Stable for a given offer version and price, so a double-click reuses
     // the same session rather than opening a second one.
     idempotencyKey: `checkout:${applicationId}:${o.updatedAt}:${outstanding}`,

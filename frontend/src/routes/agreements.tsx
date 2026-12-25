@@ -1,4 +1,5 @@
 import { termStartDay } from '../features/applicant/roundCopy';
+import { formatLongDate, termLabel } from '@rp2/shared';
 import { useState } from 'react';
 import { createRoute, redirect, useSearch } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -42,6 +43,7 @@ const DISCORD_MESSAGES: Record<string, string> = {
   failed: 'Discord did not complete the sign-in. Please try again.',
   state: 'That link expired. Please try again.',
   not_cleared: 'Both signatures need to be in before you can join Discord.',
+  not_open: 'Discord isn’t open for this term yet.',
   error: 'Something went wrong talking to Discord. Please try again.',
 };
 
@@ -143,6 +145,17 @@ function AgreementsPage() {
                 Thank you — you are all set. We will email you about Discord,
                 Zoom, and Gradescope before classes begin.
               </p>
+            ) : discord.opensOn ? (
+              // Held back until the term's channels are ready (terms.ts,
+              // discordOpens). The server refuses before then too.
+              <div>
+                <h2 className="font-serif text-2xl mb-2">Discord</h2>
+                <p className="text-muted">
+                  {discord.linked && discord.joined
+                    ? `You're already in the program server from an earlier term. Your ${termLabel(env.term)} course and group are added on ${formatLongDate(discord.opensOn)}.`
+                    : `The program Discord server opens for ${termLabel(env.term)} students on ${formatLongDate(discord.opensOn)}. Come back here then to join.`}
+                </p>
+              </div>
             ) : discord.linked && discord.joined ? (
               <div>
                 <h2 className="font-serif text-2xl mb-2">Discord</h2>

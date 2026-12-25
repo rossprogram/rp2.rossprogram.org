@@ -27,18 +27,22 @@ describe('the term registry', () => {
 });
 
 describe('the application window', () => {
-  // 23:59 on Dec 14 in New York is already Dec 15 in UTC.
-  const lastMinute = new Date('2026-12-15T04:59:00Z');
-  const afterMidnight = new Date('2026-12-15T05:30:00Z');
+  // 23:59 on Dec 27 in New York is already Dec 28 in UTC.
+  const lastMinute = new Date('2026-12-28T04:59:00Z');
+  const afterMidnight = new Date('2026-12-28T05:30:00Z');
 
   it('reads the deadline day in New York, not UTC', () => {
-    expect(todayInProgramTimeZone(lastMinute)).toBe('2026-12-14');
-    expect(todayInProgramTimeZone(afterMidnight)).toBe('2026-12-15');
+    expect(todayInProgramTimeZone(lastMinute)).toBe('2026-12-27');
+    expect(todayInProgramTimeZone(afterMidnight)).toBe('2026-12-28');
   });
 
   it('closes itself after the deadline day, launched or not', () => {
     expect(applicationWindow(lastMinute)).not.toBe('closed');
     expect(applicationWindow(afterMidnight)).toBe('closed');
+  });
+
+  it('is open again on December 24, after the original Dec 14 deadline', () => {
+    expect(applicationWindow(new Date('2026-12-24T17:00:00Z'))).toBe('open');
   });
 });
 

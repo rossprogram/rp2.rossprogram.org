@@ -68,7 +68,8 @@ export const TERMS: readonly Term[] = [
     end: '2027-03-13', // Saturday
     breaks: [],
     tuitionCents: 225_000,
-    applicationsClose: '2026-12-14',
+    // Originally Dec 14; reopened on Dec 24 and extended to Dec 27.
+    applicationsClose: '2026-12-27',
     problemSessionMinutes: 120,
     // The spec says "one office hours session" and gives no length.
     officeHoursMinutes: null,

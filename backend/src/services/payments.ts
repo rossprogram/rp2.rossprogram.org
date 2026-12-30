@@ -68,9 +68,12 @@ export async function startCheckout(
     customerEmail: actor.email,
     // The application's own term, never a hard-coded one.
     description: `ℝℙ² ${termLabel(termOf(applicationId))} tuition${summary?.courseLabel ? ` — ${summary.courseLabel}` : ''}`,
-    // Stable for a given offer version and price, so a double-click reuses
-    // the same session rather than opening a second one.
-    idempotencyKey: `checkout:${applicationId}:${o.updatedAt}:${outstanding}`,
+    // Stable for a given offer version, price, and payer, so a double-click
+    // reuses the same session rather than opening a second one. The payer is
+    // part of the key because customer_email is part of the request: without
+    // it, a guardian paying within 24h of the student's attempt sent Stripe
+    // the same key with a different email, and Stripe refused it.
+    idempotencyKey: `checkout:${applicationId}:${o.updatedAt}:${outstanding}:${actor.userId}`,
   });
 
   db.insert(payment)

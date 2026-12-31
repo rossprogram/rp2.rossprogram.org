@@ -1,5 +1,5 @@
 /*
- * Winter 2027 as the term in class, with its Discord held until January 1.
+ * Winter 2027 as the term in class, with its Discord held until January 2.
  *
  * Offers go out and tuition is paid in late December, but nobody may join
  * the server, or be given a winter section role, before the term's
@@ -27,10 +27,10 @@ type App = Awaited<ReturnType<typeof build>>;
 let app: App;
 
 const DEC_24 = new Date('2026-12-24T17:00:00Z');
-// 00:30 on January 1 in New York.
-const JAN_1 = new Date('2027-01-01T05:30:00Z');
-// 23:30 on December 31 in New York, already January 1 in UTC.
-const NYE = new Date('2027-01-01T04:30:00Z');
+// 00:30 on January 2 in New York.
+const JAN_2 = new Date('2027-01-02T05:30:00Z');
+// 23:30 on January 1 in New York, already January 2 in UTC.
+const NEW_YEARS_NIGHT = new Date('2027-01-02T04:30:00Z');
 
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -107,25 +107,25 @@ describe('Winter 2027 in class', () => {
 });
 
 describe("the term's Discord opening date", () => {
-  it('holds winter until January 1 in New York, and never held fall', () => {
+  it('holds winter until January 2 in New York, and never held fall', () => {
     expect(discordOpenFor('winter-2027', DEC_24)).toBe(false);
-    expect(discordOpenFor('winter-2027', NYE)).toBe(false);
-    expect(discordOpenFor('winter-2027', JAN_1)).toBe(true);
+    expect(discordOpenFor('winter-2027', NEW_YEARS_NIGHT)).toBe(false);
+    expect(discordOpenFor('winter-2027', JAN_2)).toBe(true);
     expect(discordOpenFor('fall-2026', DEC_24)).toBe(true);
-    expect(discordOpensOn('winter-2027', DEC_24)).toBe('2027-01-01');
-    expect(discordOpensOn('winter-2027', JAN_1)).toBeNull();
+    expect(discordOpensOn('winter-2027', DEC_24)).toBe('2027-01-02');
+    expect(discordOpensOn('winter-2027', JAN_2)).toBeNull();
   });
 });
 
 describe('syncing a cleared winter student', () => {
-  it('does nothing before January 1, whatever triggered it', async () => {
+  it('does nothing before January 2, whatever triggered it', async () => {
     vi.setSystemTime(DEC_24);
     const s = clearedWinterStudent();
     expect(await syncMember(s.appId)).toEqual({ status: 'skipped', reason: 'discord_not_open' });
   });
 
-  it('goes ahead from January 1', async () => {
-    vi.setSystemTime(JAN_1);
+  it('goes ahead from January 2', async () => {
+    vi.setSystemTime(JAN_2);
     const s = clearedWinterStudent();
     // Past the gate: it now stops only because this student never linked.
     expect(await syncMember(s.appId)).toEqual({ status: 'skipped', reason: 'no_discord_link' });
@@ -147,8 +147,8 @@ describe('the agreements page', () => {
   it('says when Discord opens, until it does', async () => {
     vi.setSystemTime(DEC_24);
     const s = clearedWinterStudent();
-    expect((await discordBlock(s.studentId)).opensOn).toBe('2027-01-01');
-    vi.setSystemTime(JAN_1);
+    expect((await discordBlock(s.studentId)).opensOn).toBe('2027-01-02');
+    vi.setSystemTime(JAN_2);
     expect((await discordBlock(s.studentId)).opensOn).toBeNull();
   });
 });

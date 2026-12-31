@@ -82,7 +82,7 @@ export const TERMS: readonly Term[] = [
     // The spec says "one office hours session" and gives no length.
     officeHoursMinutes: null,
     oralQuiz: { minutes: 30, count: 5 },
-    discordOpens: '2027-01-01',
+    discordOpens: '2027-01-02', // Was Jan 1; moved on Dec 31 to buy time for per-term roles.
   },
 ];
 

@@ -327,3 +327,35 @@ describe('normalizeTimeZone', () => {
     }
   });
 });
+
+describe('British Columbia on permanent UTC-7 (from March 8, 2026)', () => {
+  it('keeps Vancouver at UTC-7 in January, where the bundled tz data says UTC-8', () => {
+    const at = wallClockToInstant('2027-01-10', 14 * 60 + 30, 'America/New_York');
+    expect(instantToWallClock(at, 'America/Vancouver').minuteOfDay).toBe(12 * 60 + 30);
+    expect(instantToWallClock(at, 'America/Los_Angeles').minuteOfDay).toBe(11 * 60 + 30);
+    expect(wallClockToInstant('2027-01-10', 12 * 60 + 30, 'America/Vancouver')).toBe(at);
+  });
+
+  it('leaves Vancouver alone before the change', () => {
+    // Jan 2026: still PST, UTC-8.
+    const at = wallClockToInstant('2026-01-11', 14 * 60 + 30, 'America/New_York');
+    expect(instantToWallClock(at, 'America/Vancouver').minuteOfDay).toBe(11 * 60 + 30);
+  });
+
+  it('lets a winter CGT-1 with Vancouver students resolve, but still flags Edmonton an hour off', () => {
+    const students = [
+      { ref: 'ny', local: 'Sun 14:30', timeZone: 'America/New_York' },
+      { ref: 'la', local: 'Sun 11:30', timeZone: 'America/Los_Angeles' },
+      { ref: 'van', local: 'Sun 12:30', timeZone: 'America/Vancouver' },
+      { ref: 'ldn', local: 'Sun 19:30', timeZone: 'Europe/London' },
+    ];
+    const ok = resolveSectionTime(students, '2027-01-03');
+    expect(ok.ok && formatScheduleString(ok.weekday, ok.minuteOfDay)).toBe('Sun 14:30');
+
+    const withEdmonton = resolveSectionTime(
+      [...students, { ref: 'edm', local: 'Sun 13:30', timeZone: 'America/Edmonton' }],
+      '2027-01-03',
+    );
+    expect(withEdmonton.ok).toBe(false);
+  });
+});

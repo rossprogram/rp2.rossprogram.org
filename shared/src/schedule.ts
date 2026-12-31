@@ -55,6 +55,28 @@ const WEEK_SECONDS = 7 * 24 * 60 * 60;
 
 /* ==================== timezone arithmetic ==================== */
 
+/*
+ * Zones whose real rules are newer than the tz data Node ships.
+ *
+ * British Columbia stopped changing its clocks in 2026 (BC Reg. 20/2026): it
+ * moved to UTC-7 on March 8, 2026 and stayed there, but the bundled tz data
+ * (2025c on the server, 2026a locally) still sends America/Vancouver back to
+ * UTC-8 every November. America/Phoenix is UTC-7 all year, so from that
+ * date it shows exactly the clock Vancouver does. If Node's data catches up,
+ * this stays correct, and can be deleted.
+ */
+const PERMANENT_ZONE_FROM: Record<string, { fromMs: number; zone: string }> = {
+  // 2026-03-08 02:00 PST, the last change BC made.
+  'America/Vancouver': { fromMs: Date.UTC(2026, 2, 8, 10), zone: 'America/Phoenix' },
+  'Canada/Pacific': { fromMs: Date.UTC(2026, 2, 8, 10), zone: 'America/Phoenix' },
+};
+
+/** The zone Intl should be asked about for `timeZone` at this instant. */
+function intlZone(timeZone: string, instantMs: number): string {
+  const p = PERMANENT_ZONE_FROM[timeZone.trim()];
+  return p && instantMs >= p.fromMs ? p.zone : timeZone;
+}
+
 /**
  * The offset of `timeZone` at a given instant, in milliseconds.
  *
@@ -64,7 +86,7 @@ const WEEK_SECONDS = 7 * 24 * 60 * 60;
  */
 function offsetMsAt(instantMs: number, timeZone: string): number {
   const dtf = new Intl.DateTimeFormat('en-US', {
-    timeZone,
+    timeZone: intlZone(timeZone, instantMs),
     hour12: false,
     year: 'numeric',
     month: '2-digit',
@@ -125,7 +147,7 @@ export function instantToWallClock(
   timeZone: string,
 ): { weekday: number; minuteOfDay: number; date: string } {
   const dtf = new Intl.DateTimeFormat('en-US', {
-    timeZone,
+    timeZone: intlZone(timeZone, instantSeconds * 1000),
     hour12: false,
     weekday: 'short',
     year: 'numeric',

@@ -8,6 +8,12 @@
 
 import { COURSES } from './offers.js';
 
+/**
+ * The role every student from an earlier term holds, returning or not.
+ * Created and assigned by the bot; never removed by the section sync.
+ */
+export const ALUM_ROLE_NAME = 'Alum';
+
 /** Discord's hard cap on a guild nickname. Exceeding it is a 400. */
 export const NICKNAME_MAX = 32;
 

@@ -552,9 +552,9 @@ export const discordRole = sqliteTable(
   'discord_role',
   {
     id: text('id').primaryKey(),
-    kind: text('kind', { enum: ['section', 'group', 'country'] }).notNull(),
+    kind: text('kind', { enum: ['section', 'group', 'country', 'alum'] }).notNull(),
     // 'QUADRATIC-2' for a section, 'QUADRATIC-2/3' for a group, 'CN' for a
-    // country.
+    // country, 'alum' for the one Alum role.
     key: text('key').notNull(),
     roleId: text('role_id').notNull(),
     name: text('name').notNull(),

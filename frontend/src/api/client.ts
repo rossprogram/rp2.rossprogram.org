@@ -716,6 +716,12 @@ export type ReconcileResult = {
   rolesAdopted: string[];
   rolesMissing: string[];
   results: { applicationId: string; outcome: Record<string, unknown> }[];
+  alumni?: {
+    role: string;
+    alumni: number;
+    returning: number;
+    results: { userId: string; outcome: { status: string } & Record<string, unknown> }[];
+  };
 };
 
 export function fetchOnboarding() {

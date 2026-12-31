@@ -58,6 +58,18 @@ async function main(): Promise<void> {
     console.log('  Nothing was created.');
   }
 
+  {
+    const a = report.alumni;
+    const tally = new Map<string, number>();
+    for (const r of a.results) {
+      const key = r.outcome.status === 'skipped' ? `skipped: ${r.outcome.reason}` : r.outcome.status;
+      tally.set(key, (tally.get(key) ?? 0) + 1);
+    }
+    console.log(`  Alum role: ${a.role}`);
+    console.log(`  alumni linked: ${a.alumni} (${a.returning} placed this term too)`);
+    for (const [key, count] of [...tally].sort()) console.log(`    ${key}: ${count}`);
+  }
+
   const byOutcome = new Map<string, number>();
   for (const r of report.results) {
     const key =

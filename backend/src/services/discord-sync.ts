@@ -12,10 +12,11 @@
  * mentor mid-session.
  */
 
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import { applicationForTerm, offerApplication } from '../db/queries/applications.js';
 import { nanoid } from 'nanoid';
 import {
+  ALUM_ROLE_NAME,
   discordNickname,
   groupRoleKey,
   groupRoleName,
@@ -150,7 +151,7 @@ export async function ensureRoles(
 }
 
 function recordRole(
-  want: { kind: 'section' | 'group'; key: string; name: string },
+  want: { kind: 'section' | 'group' | 'alum'; key: string; name: string },
   roleId: string,
 ): void {
   db.insert(discordRole)
@@ -270,6 +271,11 @@ export async function syncMember(
   }
   if (!roleIds) return { status: 'skipped', reason: 'roles_not_created' };
 
+  // A returning student also holds Alum. Never in managedRoleIds, so the
+  // removal loop below leaves it alone either way.
+  const alumId = isAlum(link.userId) ? recordedAlumRoleId() : null;
+  if (alumId) roleIds = [...roleIds, alumId];
+
   const member = await getMember(link.discordUserId);
 
   // Not in the guild yet: one call joins them named and roled. Needs the
@@ -344,6 +350,7 @@ export type ReconcileReport = {
   /** Derived names with no matching role in the guild — a naming mismatch. */
   rolesMissing: string[];
   results: { applicationId: string; outcome: SyncOutcome }[];
+  alumni: AlumniReport;
   /** Members in the guild the bot manages roles for but cannot place. */
   orphans: string[];
 };
@@ -382,6 +389,8 @@ export async function reconcileAll(
     }
   }
 
+  const alumni = await syncAlumni({ dryRun: opts.dryRun === true });
+
   return {
     cleared: cleared.length,
     linked,
@@ -389,8 +398,145 @@ export async function reconcileAll(
     rolesAdopted: roles.adopted,
     rolesMissing: roles.missing,
     results,
+    alumni,
     orphans: [],
   };
+}
+
+/* ==================== alumni ==================== */
+
+/**
+ * True when this user was enrolled in some term other than the one in class.
+ * A returning student is an alum too: they hold Alum beside their new roles.
+ */
+export function isAlum(userId: string): boolean {
+  return (
+    db
+      .select({ id: application.id })
+      .from(application)
+      .where(
+        and(
+          eq(application.applicantUserId, userId),
+          eq(application.status, 'enrolled'),
+          ne(application.term, CURRENT_TERM_KEY),
+        ),
+      )
+      .get() !== undefined
+  );
+}
+
+function recordedAlumRoleId(): string | null {
+  return (
+    db
+      .select({ roleId: discordRole.roleId })
+      .from(discordRole)
+      .where(and(eq(discordRole.kind, 'alum'), eq(discordRole.key, 'alum')))
+      .get()?.roleId ?? null
+  );
+}
+
+/**
+ * The Alum role's id: recorded, else adopted by name, else created.
+ *
+ * Unlike section roles, creating this one is the right repair when it is
+ * absent: it carries no channel permissions anyone set up by hand, so a fresh
+ * one is not a look-alike of a configured one. A dry run creates nothing and
+ * returns null when the role does not exist yet.
+ */
+export async function ensureAlumRole(opts: { dryRun?: boolean } = {}): Promise<{
+  roleId: string | null;
+  action: 'recorded' | 'adopted' | 'created' | 'would_create';
+}> {
+  const recorded = recordedAlumRoleId();
+  if (recorded) return { roleId: recorded, action: 'recorded' };
+
+  const want = { kind: 'alum' as const, key: 'alum', name: ALUM_ROLE_NAME };
+  const existing = (await listGuildRoles()).find(
+    (r) => r.name.toLowerCase() === ALUM_ROLE_NAME.toLowerCase(),
+  );
+  if (existing) {
+    if (!opts.dryRun) recordRole(want, existing.id);
+    return { roleId: existing.id, action: 'adopted' };
+  }
+  if (opts.dryRun) return { roleId: null, action: 'would_create' };
+  // Not mentionable: nobody should be able to ping every past student.
+  const role = await createGuildRole(ALUM_ROLE_NAME, { mentionable: false });
+  recordRole(want, role.id);
+  return { roleId: role.id, action: 'created' };
+}
+
+export type AlumniReport = {
+  role: 'recorded' | 'adopted' | 'created' | 'would_create';
+  alumni: number;
+  /** Alumni the term in class also manages (enrolled now and fully signed). */
+  returning: number;
+  results: { userId: string; outcome: SyncOutcome }[];
+};
+
+/**
+ * Give every past student Alum, and take back the section and group roles
+ * of anyone the term in class does not manage.
+ *
+ * Section channels are reused term to term — TOPOLOGY-1 in winter is the
+ * same role and channel as TOPOLOGY-1 in fall — so a fall student who is not
+ * placed now must lose that role, or they would sit in a channel full of
+ * strangers. A returning student who is cleared now is left to syncMember,
+ * which moves them to their new section.
+ *
+ * Only removes roles the bot manages, and never removes anyone from the
+ * guild: an alum stays a member.
+ */
+export async function syncAlumni(opts: { dryRun?: boolean } = {}): Promise<AlumniReport> {
+  const dry = opts.dryRun === true;
+  const alum = await ensureAlumRole({ dryRun: dry });
+
+  const links = db
+    .select({ userId: discordLink.userId, discordUserId: discordLink.discordUserId })
+    .from(discordLink)
+    .all()
+    .filter((l) => isAlum(l.userId));
+
+  const managed = managedRoleIds();
+  const results: AlumniReport['results'] = [];
+  let returning = 0;
+
+  for (const l of links) {
+    const current = applicationForTerm(l.userId, CURRENT_TERM_KEY);
+    const placedNow = current?.status === 'enrolled' && isCleared(current.id);
+    if (placedNow) returning += 1;
+
+    try {
+      const member = await getMember(l.discordUserId);
+      if (!member) {
+        results.push({ userId: l.userId, outcome: { status: 'skipped', reason: 'not_a_member' } });
+        continue;
+      }
+      const changes: string[] = [];
+      if (alum.roleId === null) {
+        changes.push(`+role ${ALUM_ROLE_NAME} (after it is created)`);
+      } else if (!member.roleIds.includes(alum.roleId)) {
+        if (!dry) await addMemberRole(l.discordUserId, alum.roleId);
+        changes.push(`+role ${alum.roleId}`);
+      }
+      if (!placedNow) {
+        for (const id of member.roleIds) {
+          if (!managed.has(id)) continue;
+          if (!dry) await removeMemberRole(l.discordUserId, id);
+          changes.push(`-role ${id}`);
+        }
+      }
+      results.push({
+        userId: l.userId,
+        outcome: changes.length > 0 ? { status: 'updated', changes } : { status: 'unchanged' },
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (!dry) markSyncError(l.userId, message);
+      results.push({ userId: l.userId, outcome: { status: 'skipped', reason: message } });
+    }
+  }
+
+  return { role: alum.action, alumni: links.length, returning, results };
 }
 
 /* ==================== small queries ==================== */

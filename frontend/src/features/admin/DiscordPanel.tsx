@@ -99,6 +99,18 @@ export function DiscordPanel() {
                 <dd className="text-ink tabular-nums">{report.rolesCreated.length}</dd>
               </>
             ) : null}
+            {report.alumni ? (
+              <>
+                <dt className="smallcaps text-muted">Alumni (returning)</dt>
+                <dd className="text-ink tabular-nums">
+                  {report.alumni.alumni} ({report.alumni.returning})
+                </dd>
+                <dt className="smallcaps text-muted">Alumni changed</dt>
+                <dd className="text-ink tabular-nums">
+                  {report.alumni.results.filter((r) => r.outcome.status === 'updated').length}
+                </dd>
+              </>
+            ) : null}
           </dl>
 
           {/*

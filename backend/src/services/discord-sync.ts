@@ -45,7 +45,7 @@ const now = (): number => Math.floor(Date.now() / 1000);
 export type DesiredState = {
   applicationId: string;
   nickname: string;
-  /** [sectionRoleName, groupRoleName] — names, not ids. */
+  /** [sectionRoleName, groupRoleName?] — names, not ids; no group until one is assigned. */
   roleNames: string[];
   roleKeys: { kind: 'section' | 'group'; key: string; name: string }[];
 };
@@ -59,23 +59,37 @@ export type DesiredState = {
  */
 export function desiredStateFor(applicationId: string): DesiredState | null {
   const o = db.select().from(offer).where(eq(offer.applicationId, applicationId)).get();
-  if (!o || !o.section || !o.cohort) return null;
+  if (!o || !o.section) return null;
 
   const sectionName = sectionRoleName(o.courseKey, o.section);
-  const groupName = groupRoleName(o.courseKey, o.section, o.cohort);
-  if (!sectionName || !groupName) return null;
+  if (!sectionName) return null;
+
+  /*
+   * Groups are assigned after sections (Winter 2027: sections went out with
+   * the offers, groups around the first class). A blank group means "section
+   * role only, for now"; the next reconcile or publish re-sync after the
+   * group column is filled adds the group role. A group that is present but
+   * does not make a name is still a reason to sync nothing.
+   */
+  const cohort = o.cohort?.trim() || null;
+  const groupName = cohort ? groupRoleName(o.courseKey, o.section, cohort) : null;
+  if (cohort && !groupName) return null;
 
   const names = studentNamesFor(applicationId);
   if (!names.legal && !names.preferred) return null;
 
+  const roleKeys: DesiredState['roleKeys'] = [
+    { kind: 'section', key: sectionRoleKey(o.section), name: sectionName },
+  ];
+  if (cohort && groupName) {
+    roleKeys.push({ kind: 'group', key: groupRoleKey(o.section, cohort), name: groupName });
+  }
+
   return {
     applicationId,
     nickname: discordNickname(names.preferred, names.legal),
-    roleNames: [sectionName, groupName],
-    roleKeys: [
-      { kind: 'section', key: sectionRoleKey(o.section), name: sectionName },
-      { kind: 'group', key: groupRoleKey(o.section, o.cohort), name: groupName },
-    ],
+    roleNames: roleKeys.map((r) => r.name),
+    roleKeys,
   };
 }
 

@@ -276,6 +276,84 @@ export async function createGuildRole(
   return { id: r.id };
 }
 
+/* ==================== channels ==================== */
+
+export type Overwrite = { id: string; type: 0 | 1; allow: string; deny: string };
+
+export type GuildChannel = {
+  id: string;
+  name: string;
+  /** 0 text, 2 voice, 4 category, 5 announcement, 15 forum. */
+  type: number;
+  parentId: string | null;
+  position: number;
+  topic: string | null;
+  overwrites: Overwrite[];
+};
+
+/**
+ * Every channel the bot can see. Discord filters this list by View Channel,
+ * so a bot without access to a private category gets no hint it exists.
+ */
+export async function listGuildChannels(): Promise<GuildChannel[]> {
+  const { guildId } = config();
+  const { json } = await rest('GET', `/guilds/${guildId}/channels`);
+  const rows = (json ?? []) as {
+    id: string;
+    name: string;
+    type: number;
+    parent_id?: string | null;
+    position?: number;
+    topic?: string | null;
+    permission_overwrites?: Overwrite[];
+  }[];
+  return rows.map((c) => ({
+    id: c.id,
+    name: c.name,
+    type: c.type,
+    parentId: c.parent_id ?? null,
+    position: c.position ?? 0,
+    topic: c.topic ?? null,
+    overwrites: (c.permission_overwrites ?? []).map((o) => ({
+      id: o.id,
+      type: o.type,
+      allow: String(o.allow),
+      deny: String(o.deny),
+    })),
+  }));
+}
+
+export async function createGuildChannel(input: {
+  name: string;
+  type: number;
+  parentId?: string | null;
+  topic?: string | null;
+  overwrites: Overwrite[];
+}): Promise<{ id: string }> {
+  const { guildId } = config();
+  const { json } = await rest('POST', `/guilds/${guildId}/channels`, {
+    name: input.name,
+    type: input.type,
+    ...(input.parentId ? { parent_id: input.parentId } : {}),
+    ...(input.topic ? { topic: input.topic } : {}),
+    permission_overwrites: input.overwrites,
+  });
+  const c = json as { id?: string };
+  if (!c.id) throw new DiscordError(502, 'no_channel_id', 'Discord created a channel with no id.');
+  return { id: c.id };
+}
+
+export async function modifyChannel(
+  channelId: string,
+  patch: { parentId?: string; overwrites?: Overwrite[]; position?: number },
+): Promise<void> {
+  await rest('PATCH', `/channels/${channelId}`, {
+    ...(patch.parentId !== undefined ? { parent_id: patch.parentId } : {}),
+    ...(patch.overwrites !== undefined ? { permission_overwrites: patch.overwrites } : {}),
+    ...(patch.position !== undefined ? { position: patch.position } : {}),
+  });
+}
+
 /* ==================== interactions ==================== */
 
 /**

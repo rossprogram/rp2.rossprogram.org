@@ -10,6 +10,7 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { nanoid } from 'nanoid';
+import { eq } from 'drizzle-orm';
 
 process.env.DATABASE_URL = ':memory:';
 process.env.SESSION_SECRET = 'test-secret-that-is-long-enough-to-pass-zod';
@@ -273,5 +274,28 @@ describe('the Alum role', () => {
     expect(report.results[0]!.outcome.status).toBe('updated');
     expect(guild.roles.some((r) => r.name === 'Alum')).toBe(false);
     expect(guild.members.get('d-dry')!.roleIds).toEqual([T1, T1G1]);
+  });
+});
+
+describe('groups assigned after sections', () => {
+  it('syncs the section role alone, then adds the group once it is set', async () => {
+    const id = student('d-nogroup', []);
+    const winter = enroll(id, 'winter-2027', { section: 'TOPOLOGY-1', cohort: '' });
+
+    expect(await syncMember(winter)).toEqual({ status: 'updated', changes: [`+role ${T1}`] });
+    expect(guild.members.get('d-nogroup')!.roleIds).toEqual([T1]);
+
+    db.update(schema.offer).set({ cohort: '1' }).where(eq(schema.offer.applicationId, winter)).run();
+    await syncMember(winter);
+    expect(guild.members.get('d-nogroup')!.roleIds.sort()).toEqual([T1, T1G1].sort());
+  });
+
+  it('takes away a fall group role from a returning student until a winter group is set', async () => {
+    const id = student('d-old-group', [T1, T1G1]);
+    enroll(id, 'fall-2026', { section: 'TOPOLOGY-1', cohort: '1' });
+    const winter = enroll(id, 'winter-2027', { section: 'TOPOLOGY-1', cohort: '' });
+
+    await syncMember(winter);
+    expect(guild.members.get('d-old-group')!.roleIds).toEqual([T1]);
   });
 });

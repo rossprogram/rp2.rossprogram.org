@@ -59,7 +59,8 @@ vi.mock('../src/integrations/zoom/index.js', async () => {
     deleteOccurrence: vi.fn(async (id: string, occurrenceId: string) => {
       zoom.deleted.push(occurrenceId);
       const m = zoom.meetings.get(id)!;
-      m.occurrences = m.occurrences.filter((o) => o.occurrenceId !== occurrenceId);
+      // Like the real API: the date stays listed, with status 'deleted'.
+      m.occurrences = m.occurrences.map((o) => (o.occurrenceId === occurrenceId ? { ...o, status: 'deleted' } : o));
     }),
     addRegistrant: vi.fn(async (meetingId: string, p: { email: string; firstName: string }) => {
       zoom.registrants.push({ meetingId, email: p.email, firstName: p.firstName });
@@ -258,6 +259,22 @@ describe('provisioning', () => {
     const report = await provisionZoom();
     expect(zoom.deleted).toHaveLength(2); // one per meeting
     expect(report.actions.some((a) => a.includes('not on our schedule'))).toBe(true);
+
+    // Zoom keeps listing a deleted date. A re-run must not delete it again.
+    const again = await provisionZoom();
+    expect(zoom.deleted).toHaveLength(2);
+    expect(again.problems).toEqual([]);
+  });
+
+  it('reports one of our dates that was deleted in Zoom', async () => {
+    const s = section('TOPOLOGY-1', SUN_NOON, SAT_1330);
+    mentor(s, 'blaze@gmail.com', 'okonogi@rossprogram.org');
+    await provisionZoom();
+    const m = [...zoom.meetings.values()][0]!;
+    m.occurrences[1] = { ...m.occurrences[1]!, status: 'deleted' };
+
+    const report = await provisionZoom();
+    expect(report.problems.some((p) => p.includes('not in the Zoom meeting'))).toBe(true);
   });
 
   it('registers cleared students only, by preferred-or-first name', async () => {

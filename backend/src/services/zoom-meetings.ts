@@ -310,8 +310,10 @@ export async function alignOccurrences(
   }
   const ours = scheduledOccurrences(meeting.sectionId, meeting.kind as SessionKind);
   const byStart = new Map(ours.map((o) => [o.startsAt, o]));
+  // Zoom keeps listing a deleted date, with status 'deleted'.
+  const live = info.occurrences.filter((z) => z.status !== 'deleted');
 
-  for (const z of info.occurrences) {
+  for (const z of live) {
     const mine = byStart.get(z.startsAt);
     if (mine && mine.status === 'scheduled') {
       if (mine.zoomOccurrenceId !== z.occurrenceId) {
@@ -327,7 +329,7 @@ export async function alignOccurrences(
     await deleteOccurrence(meeting.zoomMeetingId, z.occurrenceId);
   }
 
-  const zoomStarts = new Set(info.occurrences.map((z) => z.startsAt));
+  const zoomStarts = new Set(live.map((z) => z.startsAt));
   for (const o of ours) {
     if (o.status === 'scheduled' && !zoomStarts.has(o.startsAt)) {
       problems.push(`${o.date} is on our schedule but not in the Zoom meeting`);

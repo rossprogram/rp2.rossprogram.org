@@ -19,6 +19,7 @@ import { registerAdminOnboardingRoutes } from './routes/admin-onboarding.js';
 import { registerMentorRoutes } from './routes/mentor.js';
 import { registerSurveyRoutes } from './routes/surveys.js';
 import { registerMarketingRoutes } from './routes/marketing.js';
+import { registerClassRoutes } from './routes/classes.js';
 import { initStripe } from './integrations/stripe/index.js';
 import { attachSession } from './auth/session.js';
 import { runMigrations } from './db/migrate.js';
@@ -64,6 +65,7 @@ export async function build() {
   await registerAdminOnboardingRoutes(app);
   await registerMentorRoutes(app);
   await registerSurveyRoutes(app);
+  await registerClassRoutes(app);
 
   return app;
 }

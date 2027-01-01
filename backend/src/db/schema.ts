@@ -634,6 +634,9 @@ export const sessionOccurrence = sqliteTable(
     // The specific Zoom occurrence, filled in once it is known. Zoom reports
     // attendance per occurrence UUID, not per recurring meeting id.
     zoomMeetingUuid: text('zoom_meeting_uuid'),
+    // Zoom's id for this date within the recurring meeting (its start time in
+    // epoch ms, as a string). Lets a cancelled week be deleted from Zoom.
+    zoomOccurrenceId: text('zoom_occurrence_id'),
     attendancePulledAt: integer('attendance_pulled_at'),
     createdAt: integer('created_at').notNull().default(nowSql),
   },
@@ -700,6 +703,83 @@ export const zoomAccount = sqliteTable(
   },
   (t) => ({
     emailIdx: uniqueIndex('zoom_account_email_idx').on(t.zoomEmail),
+  }),
+);
+
+/*
+ * ==================== zoom meetings ====================
+ *
+ * One recurring Zoom meeting per section and kind (problem session, office
+ * hours), created through the Ross account and hosted by the section's
+ * mentor. Registration is required: each cleared student is registered and
+ * gets a personal join link, which the portal hands out behind a login, so a
+ * forwarded link still names its student and attendance reports name real
+ * people rather than "iPad".
+ */
+export const zoomMeeting = sqliteTable(
+  'zoom_meeting',
+  {
+    id: text('id').primaryKey(),
+    sectionId: text('section_id')
+      .notNull()
+      .references(() => section.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['problem_session', 'office_hours'] }).notNull(),
+    // Zoom's numeric meeting id, kept as text like every external id.
+    zoomMeetingId: text('zoom_meeting_id').notNull(),
+    hostZoomUserId: text('host_zoom_user_id').notNull(),
+    hostEmail: text('host_email').notNull(),
+    // The meeting's general link. Staff only: students get their own.
+    joinUrl: text('join_url').notNull(),
+    durationMinutes: integer('duration_minutes').notNull(),
+    createdAt: integer('created_at').notNull().default(nowSql),
+    updatedAt: integer('updated_at').notNull().default(nowSql),
+  },
+  (t) => ({
+    sectionKind: uniqueIndex('zoom_meeting_section_kind_idx').on(t.sectionId, t.kind),
+    zoomId: uniqueIndex('zoom_meeting_zoom_id_idx').on(t.zoomMeetingId),
+  }),
+);
+
+/** A student registered for a meeting, with their personal join link. */
+export const zoomRegistrant = sqliteTable(
+  'zoom_registrant',
+  {
+    id: text('id').primaryKey(),
+    meetingId: text('meeting_id')
+      .notNull()
+      .references(() => zoomMeeting.id, { onDelete: 'cascade' }),
+    applicationId: text('application_id')
+      .notNull()
+      .references(() => application.id, { onDelete: 'cascade' }),
+    registrantId: text('registrant_id').notNull(),
+    joinUrl: text('join_url').notNull(),
+    approvedAt: integer('approved_at'),
+    createdAt: integer('created_at').notNull().default(nowSql),
+  },
+  (t) => ({
+    once: uniqueIndex('zoom_registrant_once_idx').on(t.meetingId, t.applicationId),
+  }),
+);
+
+/**
+ * Every click on a student's Join button. Not attendance — Zoom's participant
+ * report is that — but it exists from the first session, and "clicked, never
+ * appeared in Zoom" is itself worth knowing.
+ */
+export const zoomJoinClick = sqliteTable(
+  'zoom_join_click',
+  {
+    id: text('id').primaryKey(),
+    applicationId: text('application_id')
+      .notNull()
+      .references(() => application.id, { onDelete: 'cascade' }),
+    occurrenceId: text('occurrence_id')
+      .notNull()
+      .references(() => sessionOccurrence.id, { onDelete: 'cascade' }),
+    clickedAt: integer('clicked_at').notNull().default(nowSql),
+  },
+  (t) => ({
+    byOccurrence: index('zoom_join_click_occurrence_idx').on(t.occurrenceId),
   }),
 );
 

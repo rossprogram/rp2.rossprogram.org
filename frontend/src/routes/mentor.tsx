@@ -82,6 +82,23 @@ function SectionBlock({ section }: { section: MentorSection }) {
         ) : (
           <p className="text-sm text-muted mt-1 italic">No upcoming sessions scheduled.</p>
         )}
+        {section.zoom && section.zoom.length > 0 ? (
+          <p className="text-sm mt-2">
+            {section.zoom.map((z, i) => (
+              <span key={z.kind}>
+                {i > 0 ? '  ·  ' : ''}
+                <a href={z.joinUrl} target="_blank" rel="noreferrer">
+                  Zoom: {z.kind === 'problem_session' ? 'problem session' : 'office hours'}
+                </a>
+              </span>
+            ))}
+            <span className="text-muted">
+              {'  '}— host signs in to Zoom as {[...new Set(section.zoom.map((z) => z.hostEmail))].join(', ')}
+            </span>
+          </p>
+        ) : (
+          <p className="text-sm text-muted mt-2 italic">Zoom meetings not created yet.</p>
+        )}
       </div>
 
       {/* The two things a mentor can act on this week. */}

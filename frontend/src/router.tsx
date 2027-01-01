@@ -15,6 +15,7 @@ import { applyRoute } from './routes/apply';
 import { applySectionRoute } from './routes/apply-section';
 import { statusRoute } from './routes/status';
 import { agreementsRoute } from './routes/agreements';
+import { classesRoute } from './routes/classes';
 import { parentRoute } from './routes/parent';
 import { parentApplicantRoute } from './routes/parent-applicant';
 import { adminIndexRoute } from './routes/admin';
@@ -41,6 +42,7 @@ export const routeTree = rootRoute.addChildren([
   applySectionRoute,
   statusRoute,
   agreementsRoute,
+  classesRoute,
   parentRoute,
   parentApplicantRoute,
   adminIndexRoute,

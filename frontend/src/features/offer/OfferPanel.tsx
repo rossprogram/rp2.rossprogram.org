@@ -47,6 +47,13 @@ export function OfferPanel({ appId }: { appId: string | undefined }) {
           Everything is settled. Before classes begin we will send details about
           Zoom, Discord, and Gradescope, along with the first problem set.
         </p>
+        {forWhom ? null : (
+          <p className="mb-4">
+            <a href="/classes" className="btn btn-primary no-underline">
+              Your classes and Zoom links
+            </a>
+          </p>
+        )}
         <OfferTerms offer={offer} />
       </section>
     );

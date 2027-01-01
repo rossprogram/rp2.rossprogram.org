@@ -25,7 +25,7 @@ import { AgreementPanel } from '../features/agreements/AgreementPanel';
 const Search = z.object({
   /** Set by the Discord OAuth callback on its way back. */
   discord: z
-    .enum(['joined', 'taken', 'failed', 'state', 'not_cleared', 'not_joined', 'error'])
+    .enum(['joined', 'taken', 'failed', 'state', 'not_cleared', 'not_joined', 'not_open', 'error'])
     .optional(),
 });
 

@@ -20,6 +20,7 @@
     "discord-country-roles": "tsx src/scripts/discord-country-roles.ts",
     "backfill-sections": "tsx src/scripts/backfill-sections.ts",
     "discord-channels": "tsx src/scripts/discord-channels.ts",
+    "zoom-provision": "tsx src/scripts/zoom-provision.ts",
     "grant-staff": "tsx src/scripts/grant-staff.ts",
     "normalize-timezones": "tsx src/scripts/normalize-timezones.ts",
     "zoom-audit": "tsx src/scripts/zoom-audit.ts",

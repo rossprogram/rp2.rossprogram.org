@@ -623,6 +623,35 @@ export type SignPayload = {
   contact?: { email: string; phone: string; altPhone: string | null };
 };
 
+export type ClassSession = {
+  id: string;
+  kind: 'problem_session' | 'office_hours';
+  date: string;
+  startsAt: number;
+  durationMinutes: number;
+  status: 'scheduled' | 'cancelled';
+  joinable: boolean;
+  hasZoom: boolean;
+};
+
+export type ClassesView = {
+  term: string;
+  section: string | null;
+  courseLabel: string | null;
+  cleared: boolean;
+  sessions: ClassSession[];
+};
+
+/** Null when the signed-in student is not enrolled this term. */
+export async function fetchClasses(): Promise<ClassesView | null> {
+  try {
+    return await api.get<ClassesView>('/api/classes');
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null;
+    throw err;
+  }
+}
+
 export function fetchAgreements() {
   return api.get<AgreementEnvelope>('/api/agreements');
 }
@@ -769,6 +798,7 @@ export type MentorSection = {
   myRole: 'mentor' | 'assistant' | 'admin';
   schedule: { kind: string; when: string | null }[];
   nextSession: { kind: string; date: string; startsAt: number } | null;
+  zoom?: { kind: string; joinUrl: string; hostEmail: string }[];
   students: MentorStudent[];
 };
 

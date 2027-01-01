@@ -35,6 +35,7 @@ import {
   user,
 } from '../db/schema.js';
 import { guardiansForApplications } from '../db/queries/guardians.js';
+import { meetingsForSection } from './zoom-meetings.js';
 import { studentNamesForMany } from './names.js';
 
 export type MentorSection = {
@@ -46,6 +47,8 @@ export type MentorSection = {
   myRole: 'mentor' | 'assistant' | 'admin';
   schedule: { kind: SessionKind; when: string | null }[];
   nextSession: { kind: SessionKind; date: string; startsAt: number } | null;
+  /** This section's Zoom meetings: the general link, and who should host. */
+  zoom: { kind: SessionKind; joinUrl: string; hostEmail: string }[];
   students: MentorStudent[];
 };
 
@@ -238,6 +241,7 @@ export function mentorView(userId: string, isAdmin: boolean, now: number): Mento
         myRole: s.role,
         schedule,
         nextSession: upcoming.get(s.id) ?? null,
+        zoom: meetingsForSection(s.id),
         students: mineStudents,
       };
     })

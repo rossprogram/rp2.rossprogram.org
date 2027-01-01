@@ -207,3 +207,188 @@ export async function removeUser(
 ): Promise<void> {
   await rest('DELETE', `/users/${encodeURIComponent(userId)}?action=${action}`);
 }
+
+/* ==================== meetings ==================== */
+
+/** A user on the account, by email. Null when there is no such user. */
+export async function getUserByEmail(email: string): Promise<ZoomUser | null> {
+  try {
+    const { json } = await rest('GET', `/users/${encodeURIComponent(email)}`);
+    const u = json as {
+      id: string;
+      email: string;
+      first_name?: string;
+      last_name?: string;
+      type: number;
+      status: string;
+      created_at?: string;
+      last_login_time?: string;
+    };
+    return {
+      id: u.id,
+      email: u.email,
+      firstName: u.first_name ?? '',
+      lastName: u.last_name ?? '',
+      type: u.type,
+      status: u.status,
+      createdAt: u.created_at ?? null,
+      lastLoginAt: u.last_login_time ?? null,
+    };
+  } catch (err) {
+    if (err instanceof ZoomError && (err.status === 404 || err.status === 400)) return null;
+    throw err;
+  }
+}
+
+export type ZoomOccurrence = {
+  /** Zoom's id for one date of a recurring meeting: its start in epoch ms. */
+  occurrenceId: string;
+  /** Unix seconds. */
+  startsAt: number;
+  status: string;
+};
+
+export type ZoomMeetingInfo = {
+  id: string;
+  joinUrl: string;
+  hostId: string;
+  occurrences: ZoomOccurrence[];
+};
+
+/**
+ * A weekly recurring meeting with a fixed time, requiring registration.
+ *
+ * `start` is wall-clock in `timeZone` ('2027-01-03T12:00:00'), so Zoom keeps
+ * 12:00 New York across a DST change, matching how sections are stored.
+ */
+export type CreateMeetingInput = {
+  hostUserId: string;
+  topic: string;
+  start: string;
+  timeZone: string;
+  durationMinutes: number;
+  /** Zoom weekday: 1 = Sunday ... 7 = Saturday. */
+  zoomWeekday: number;
+  /** Occurrences, counted weekly from `start`. */
+  count: number;
+  alternativeHosts: string[];
+  waitingRoom: boolean;
+};
+
+function meetingInfo(json: unknown): ZoomMeetingInfo {
+  const m = json as {
+    id: number | string;
+    join_url?: string;
+    host_id?: string;
+    occurrences?: { occurrence_id: string; start_time: string; status?: string }[];
+  };
+  return {
+    id: String(m.id),
+    joinUrl: m.join_url ?? '',
+    hostId: m.host_id ?? '',
+    occurrences: (m.occurrences ?? []).map((o) => ({
+      occurrenceId: String(o.occurrence_id),
+      startsAt: Math.floor(Date.parse(o.start_time) / 1000),
+      status: o.status ?? 'available',
+    })),
+  };
+}
+
+export async function createMeeting(input: CreateMeetingInput): Promise<ZoomMeetingInfo> {
+  const { json } = await rest('POST', `/users/${encodeURIComponent(input.hostUserId)}/meetings`, {
+    topic: input.topic,
+    type: 8, // recurring, fixed time
+    start_time: input.start,
+    timezone: input.timeZone,
+    duration: input.durationMinutes,
+    recurrence: {
+      type: 2, // weekly
+      repeat_interval: 1,
+      weekly_days: String(input.zoomWeekday),
+      end_times: input.count,
+    },
+    settings: {
+      // Registration required; registrants are added by the portal and
+      // approved by it. Manual approval means a stranger who finds the
+      // registration page is left pending rather than let in.
+      approval_type: 1,
+      registration_type: 1, // register once, attend every occurrence
+      registrants_email_notification: false,
+      registrants_confirmation_email: false,
+      close_registration: false,
+      waiting_room: input.waitingRoom,
+      join_before_host: false,
+      mute_upon_entry: true,
+      auto_recording: 'none',
+      host_video: true,
+      participant_video: true,
+      allow_multiple_devices: false,
+      show_share_button: false,
+      ...(input.alternativeHosts.length > 0
+        ? {
+            alternative_hosts: input.alternativeHosts.join(';'),
+            alternative_hosts_email_notification: false,
+          }
+        : {}),
+    },
+  });
+  return meetingInfo(json);
+}
+
+/** The meeting with every occurrence Zoom still holds. Null if it is gone. */
+export async function getMeeting(meetingId: string): Promise<ZoomMeetingInfo | null> {
+  try {
+    const { json } = await rest('GET', `/meetings/${encodeURIComponent(meetingId)}`);
+    return meetingInfo(json);
+  } catch (err) {
+    if (err instanceof ZoomError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+/** Remove one date from a recurring meeting. Already gone is fine. */
+export async function deleteOccurrence(meetingId: string, occurrenceId: string): Promise<void> {
+  try {
+    await rest(
+      'DELETE',
+      `/meetings/${encodeURIComponent(meetingId)}?occurrence_id=${encodeURIComponent(occurrenceId)}&schedule_for_reminder=false`,
+    );
+  } catch (err) {
+    if (err instanceof ZoomError && err.status === 404) return;
+    throw err;
+  }
+}
+
+/** Register someone for every occurrence; returns their personal link. */
+export async function addRegistrant(
+  meetingId: string,
+  person: { email: string; firstName: string; lastName: string },
+): Promise<{ registrantId: string; joinUrl: string }> {
+  const { json } = await rest('POST', `/meetings/${encodeURIComponent(meetingId)}/registrants`, {
+    email: person.email,
+    first_name: person.firstName.slice(0, 64) || 'Student',
+    last_name: person.lastName.slice(0, 64),
+    auto_approve: true,
+  });
+  const r = json as { registrant_id?: string; id?: string | number; join_url?: string };
+  const registrantId = r.registrant_id ?? (r.id !== undefined ? String(r.id) : '');
+  if (!registrantId || !r.join_url) {
+    throw new ZoomError(502, 'no_registrant', 'Zoom registered someone but returned no link.');
+  }
+  return { registrantId, joinUrl: r.join_url };
+}
+
+/**
+ * Approve registrants on a manual-approval meeting. Registrants the portal
+ * adds are approved at once; this exists for ones that came back pending.
+ */
+export async function approveRegistrants(
+  meetingId: string,
+  registrants: { id: string; email: string }[],
+): Promise<void> {
+  if (registrants.length === 0) return;
+  await rest('PUT', `/meetings/${encodeURIComponent(meetingId)}/registrants/status`, {
+    action: 'approve',
+    registrants: registrants.map((r) => ({ id: r.id, email: r.email })),
+  });
+}

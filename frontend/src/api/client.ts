@@ -2,6 +2,7 @@ import type {
   ApplicantType,
   EssayChoice,
   PreviousAnswer,
+  SessionKind,
   StudentMarketingState,
   TermKey,
 } from '@rp2/shared';
@@ -906,4 +907,54 @@ export function guardianMarketing(
     `/api/parent/applicant/${encodeURIComponent(appId)}/marketing/${act}`,
     wordingVersion === undefined ? undefined : { wordingVersion },
   );
+}
+
+/* ==================== admin: attendance ==================== */
+
+export type AttendanceCell = { minutes: number; clicked: boolean };
+
+export type AttendanceSession = {
+  id: string;
+  kind: SessionKind;
+  date: string;
+  startsAt: number;
+  durationMinutes: number;
+  state: 'pending' | 'not_held' | 'held';
+  others: { name: string; minutes: number }[];
+};
+
+export type AttendanceStudent = {
+  applicationId: string;
+  name: string;
+  email: string;
+  cleared: boolean;
+  cells: Record<string, AttendanceCell>;
+  present: Record<SessionKind, { present: number; held: number }>;
+};
+
+export type AttendanceSection = {
+  id: string;
+  label: string;
+  courseLabel: string | null;
+  hasZoom: boolean;
+  sessions: AttendanceSession[];
+  students: AttendanceStudent[];
+};
+
+export type AttendanceView = {
+  term: string;
+  presentFraction: number;
+  lastPulledAt: number | null;
+  zoomEnabled: boolean;
+  sections: AttendanceSection[];
+};
+
+export type AttendancePullReport = { pulled: number; notHeld: number; problems: string[] };
+
+export function fetchAttendance() {
+  return api.get<AttendanceView>('/api/admin/attendance');
+}
+
+export function pullAttendanceNow() {
+  return api.post<AttendancePullReport>('/api/admin/attendance/pull', {});
 }

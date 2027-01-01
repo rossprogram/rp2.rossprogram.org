@@ -392,3 +392,81 @@ export async function approveRegistrants(
     registrants: registrants.map((r) => ({ id: r.id, email: r.email })),
   });
 }
+
+/* ==================== attendance ==================== */
+
+/**
+ * A meeting UUID in a path. Zoom requires a UUID that starts with '/' or
+ * contains '//' to be encoded twice; others once.
+ */
+function uuidPath(uuid: string): string {
+  const once = encodeURIComponent(uuid);
+  return uuid.startsWith('/') || uuid.includes('//') ? encodeURIComponent(once) : once;
+}
+
+export type PastInstance = {
+  uuid: string;
+  /** Unix seconds: when the host actually started it. */
+  startedAt: number;
+};
+
+/** Each time a recurring meeting was actually held. Empty if never. */
+export async function listPastInstances(meetingId: string): Promise<PastInstance[]> {
+  try {
+    const { json } = await rest('GET', `/past_meetings/${encodeURIComponent(meetingId)}/instances`);
+    const body = json as { meetings?: { uuid: string; start_time: string }[] };
+    return (body.meetings ?? []).map((m) => ({
+      uuid: m.uuid,
+      startedAt: Math.floor(Date.parse(m.start_time) / 1000),
+    }));
+  } catch (err) {
+    if (err instanceof ZoomError && err.status === 404) return [];
+    throw err;
+  }
+}
+
+/** One stretch of one person in a held meeting. A rejoin is a new stretch. */
+export type ParticipantSegment = {
+  name: string;
+  email: string | null;
+  registrantId: string | null;
+  /** Unix seconds. */
+  joinedAt: number;
+  leftAt: number;
+  seconds: number;
+};
+
+/** Who was in one held meeting, from Zoom's participant report. */
+export async function listParticipants(uuid: string): Promise<ParticipantSegment[]> {
+  const out: ParticipantSegment[] = [];
+  let pageToken = '';
+  do {
+    const q = `page_size=300&include_fields=registrant_id${pageToken ? `&next_page_token=${encodeURIComponent(pageToken)}` : ''}`;
+    const { json } = await rest('GET', `/report/meetings/${uuidPath(uuid)}/participants?${q}`);
+    const body = json as {
+      next_page_token?: string;
+      participants?: {
+        name?: string;
+        user_email?: string;
+        registrant_id?: string;
+        join_time?: string;
+        leave_time?: string;
+        duration?: number;
+      }[];
+    };
+    for (const p of body.participants ?? []) {
+      const joinedAt = p.join_time ? Math.floor(Date.parse(p.join_time) / 1000) : 0;
+      const leftAt = p.leave_time ? Math.floor(Date.parse(p.leave_time) / 1000) : joinedAt;
+      out.push({
+        name: p.name ?? '',
+        email: p.user_email ? p.user_email.toLowerCase() : null,
+        registrantId: p.registrant_id || null,
+        joinedAt,
+        leftAt,
+        seconds: p.duration ?? Math.max(0, leftAt - joinedAt),
+      });
+    }
+    pageToken = body.next_page_token ?? '';
+  } while (pageToken);
+  return out;
+}

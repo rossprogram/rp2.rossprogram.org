@@ -75,6 +75,10 @@ function AdminIndexPage() {
         <Link to="/admin/surveys" className="text-ink">
           Surveys
         </Link>
+        {' · '}
+        <Link to="/admin/attendance" className="text-ink">
+          Attendance
+        </Link>
       </p>
 
       <div className="flex flex-wrap items-baseline gap-4 mb-6">

@@ -783,6 +783,38 @@ export const zoomJoinClick = sqliteTable(
   }),
 );
 
+/**
+ * Who was in a held session, from Zoom's participant report: one row per
+ * stretch (a student who drops and rejoins has two). Replaced wholesale each
+ * time the occurrence is pulled, so this is a cache of Zoom's answer, not a
+ * ledger.
+ *
+ * `application_id` is null for anyone who is not a matched student: the
+ * mentor, assistants, and anyone who got in some other way. Those still
+ * appear, by the name they gave Zoom, because an unknown adult in a room of
+ * minors is exactly what an admin wants to see.
+ */
+export const zoomAttendance = sqliteTable(
+  'zoom_attendance',
+  {
+    id: text('id').primaryKey(),
+    occurrenceId: text('occurrence_id')
+      .notNull()
+      .references(() => sessionOccurrence.id, { onDelete: 'cascade' }),
+    applicationId: text('application_id').references(() => application.id, { onDelete: 'set null' }),
+    // Zoom's UUID for the held instance this came from.
+    zoomInstanceUuid: text('zoom_instance_uuid').notNull(),
+    participantName: text('participant_name').notNull(),
+    joinedAt: integer('joined_at').notNull(),
+    leftAt: integer('left_at').notNull(),
+    seconds: integer('seconds').notNull(),
+  },
+  (t) => ({
+    byOccurrence: index('zoom_attendance_occurrence_idx').on(t.occurrenceId),
+    byApplication: index('zoom_attendance_application_idx').on(t.applicationId),
+  }),
+);
+
 /*
  * ==================== term surveys ====================
  */

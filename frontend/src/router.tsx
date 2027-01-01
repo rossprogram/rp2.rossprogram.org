@@ -26,6 +26,7 @@ import { mentorRoute } from './routes/mentor';
 import { surveyRoute } from './routes/survey';
 import { parentSurveyRoute } from './routes/parent-survey';
 import { adminSurveysRoute } from './routes/admin-surveys';
+import { adminAttendanceRoute } from './routes/admin-attendance';
 
 export const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -53,4 +54,5 @@ export const routeTree = rootRoute.addChildren([
   surveyRoute,
   parentSurveyRoute,
   adminSurveysRoute,
+  adminAttendanceRoute,
 ]);

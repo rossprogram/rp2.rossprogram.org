@@ -20,6 +20,9 @@ import { registerMentorRoutes } from './routes/mentor.js';
 import { registerSurveyRoutes } from './routes/surveys.js';
 import { registerMarketingRoutes } from './routes/marketing.js';
 import { registerClassRoutes } from './routes/classes.js';
+import { registerAttendanceRoutes } from './routes/attendance.js';
+import { zoomEnabled } from './integrations/zoom/index.js';
+import { pullAttendance } from './services/attendance.js';
 import { initStripe } from './integrations/stripe/index.js';
 import { attachSession } from './auth/session.js';
 import { runMigrations } from './db/migrate.js';
@@ -66,6 +69,7 @@ export async function build() {
   await registerMentorRoutes(app);
   await registerSurveyRoutes(app);
   await registerClassRoutes(app);
+  await registerAttendanceRoutes(app);
 
   return app;
 }
@@ -76,7 +80,23 @@ async function main() {
   await initStripe();
   const app = await build();
   await app.listen({ port: env.PORT, host: env.HOST });
+
+  // Attendance from Zoom's participant reports. Read-only against Zoom, and
+  // each run only touches sessions that ended recently, so a short interval
+  // is cheap. Reports arrive some minutes after a meeting ends.
+  if (zoomEnabled()) {
+    const pull = () =>
+      pullAttendance()
+        .then((r) => {
+          if (r.pulled > 0 || r.problems.length > 0) app.log.info({ attendance: r }, 'attendance pulled');
+        })
+        .catch((err) => app.log.error({ err }, 'attendance pull failed'));
+    setInterval(pull, ATTENDANCE_PULL_MS).unref();
+    void pull();
+  }
 }
+
+const ATTENDANCE_PULL_MS = 20 * 60 * 1000;
 
 /*
  * Only start listening when this file IS the process, not when a test imports

@@ -127,6 +127,13 @@
       "when": 1798762709904,
       "tag": "0017_zoom_meetings",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798768073982,
+      "tag": "0018_zoom_attendance",
+      "breakpoints": true
     }
   ]
 }

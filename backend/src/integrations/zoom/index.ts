@@ -216,7 +216,7 @@ export async function getUserByEmail(email: string): Promise<ZoomUser | null> {
     const { json } = await rest('GET', `/users/${encodeURIComponent(email)}`);
     const u = json as {
       id: string;
-      email: string;
+      email?: string;
       first_name?: string;
       last_name?: string;
       type: number;
@@ -226,7 +226,8 @@ export async function getUserByEmail(email: string): Promise<ZoomUser | null> {
     };
     return {
       id: u.id,
-      email: u.email,
+      // Zoom omits the email of a user who has not accepted the invitation.
+      email: u.email ?? email,
       firstName: u.first_name ?? '',
       lastName: u.last_name ?? '',
       type: u.type,

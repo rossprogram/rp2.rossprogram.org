@@ -24,7 +24,7 @@ vi.mock('../src/integrations/email/ses.js', () => ({ sendEmail: vi.fn(async () =
 
 type Created = { id: string; input: Record<string, unknown>; occurrences: { occurrenceId: string; startsAt: number; status: string }[] };
 const zoom = {
-  users: new Map<string, { id: string; email: string; type: number }>(),
+  users: new Map<string, { id: string; email: string; type: number; status?: string }>(),
   meetings: new Map<string, Created>(),
   registrants: [] as { meetingId: string; email: string; firstName: string }[],
   deleted: [] as string[],
@@ -38,7 +38,7 @@ vi.mock('../src/integrations/zoom/index.js', async () => {
     zoomEnabled: () => true,
     getUserByEmail: vi.fn(async (email: string) => {
       const u = zoom.users.get(email);
-      return u ? { ...u, firstName: '', lastName: '', status: 'active', createdAt: null, lastLoginAt: null } : null;
+      return u ? { firstName: '', lastName: '', createdAt: null, lastLoginAt: null, ...u, status: u.status ?? 'active' } : null;
     }),
     createMeeting: vi.fn(async (input: { start: string; count: number; timeZone: string }) => {
       const id = String(80000000000 + zoom.meetings.size);
@@ -264,6 +264,16 @@ describe('provisioning', () => {
     const again = await provisionZoom();
     expect(zoom.deleted).toHaveLength(2);
     expect(again.problems).toEqual([]);
+  });
+
+  it('does not host on a user who has not accepted the Zoom invitation', async () => {
+    zoom.users.set('new@x.edu', { id: 'zu-new', email: 'new@x.edu', type: 2, status: 'pending' });
+    const s = section('TOPOLOGY-1', SUN_NOON, SAT_1330);
+    mentor(s, 'new@x.edu');
+
+    const report = await provisionZoom();
+    expect(zoom.meetings.size).toBe(0);
+    expect(report.problems.some((p) => p.includes('has not accepted'))).toBe(true);
   });
 
   it('reports one of our dates that was deleted in Zoom', async () => {

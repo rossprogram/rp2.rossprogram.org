@@ -99,6 +99,7 @@ async function hostFor(sectionId: string): Promise<Host | string> {
   const zoomEmail = acct?.zoomEmail ?? mentor.email;
   const zu = await getUserByEmail(zoomEmail);
   if (!zu) return `mentor's Zoom address ${zoomEmail} is not on the Ross Zoom account`;
+  if (zu.status !== 'active') return `mentor ${zoomEmail} has not accepted the Ross Zoom invitation yet (${zu.status})`;
   if (zu.type !== 2) return `mentor's Zoom user ${zoomEmail} is not licensed`;
 
   if (acct && acct.zoomUserId !== zu.id) {
@@ -124,7 +125,7 @@ async function alternativeHostsFor(sectionId: string): Promise<{ emails: string[
     const acct = db.select().from(zoomAccount).where(eq(zoomAccount.userId, r.userId)).get();
     const zoomEmail = acct?.zoomEmail ?? r.email;
     const zu = await getUserByEmail(zoomEmail);
-    if (zu && zu.type === 2) emails.push(zu.email);
+    if (zu && zu.type === 2 && zu.status === 'active') emails.push(zu.email);
     else skipped.push(zoomEmail);
   }
   return { emails, skipped };

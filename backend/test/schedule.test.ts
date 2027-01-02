@@ -343,7 +343,7 @@ describe('British Columbia on permanent UTC-7 (from March 8, 2026)', () => {
     expect(instantToWallClock(at, 'America/Vancouver').minuteOfDay).toBe(11 * 60 + 30);
   });
 
-  it('lets a winter CGT-1 with Vancouver students resolve, but still flags Edmonton an hour off', () => {
+  it('lets a winter CGT-1 with Vancouver and Edmonton students resolve', () => {
     const students = [
       { ref: 'ny', local: 'Sun 14:30', timeZone: 'America/New_York' },
       { ref: 'la', local: 'Sun 11:30', timeZone: 'America/Los_Angeles' },
@@ -353,11 +353,43 @@ describe('British Columbia on permanent UTC-7 (from March 8, 2026)', () => {
     const ok = resolveSectionTime(students, '2027-01-03');
     expect(ok.ok && formatScheduleString(ok.weekday, ok.minuteOfDay)).toBe('Sun 14:30');
 
+    // Alberta is on permanent UTC-6 too: one hour behind New York this winter.
     const withEdmonton = resolveSectionTime(
       [...students, { ref: 'edm', local: 'Sun 13:30', timeZone: 'America/Edmonton' }],
       '2027-01-03',
     );
-    expect(withEdmonton.ok).toBe(false);
+    expect(withEdmonton.ok && formatScheduleString(withEdmonton.weekday, withEdmonton.minuteOfDay)).toBe('Sun 14:30');
+  });
+});
+
+describe('Alberta on permanent UTC-6 (from March 8, 2026)', () => {
+  it('keeps Edmonton at UTC-6 in January, where the bundled tz data says UTC-7', () => {
+    const at = wallClockToInstant('2027-01-08', 20 * 60, 'America/New_York');
+    expect(instantToWallClock(at, 'America/Edmonton').minuteOfDay).toBe(19 * 60);
+    expect(instantToWallClock(at, 'Canada/Mountain').minuteOfDay).toBe(19 * 60);
+    // Denver still changes its clocks.
+    expect(instantToWallClock(at, 'America/Denver').minuteOfDay).toBe(18 * 60);
+    expect(wallClockToInstant('2027-01-08', 19 * 60, 'America/Edmonton')).toBe(at);
+  });
+
+  it('leaves Edmonton alone before the change', () => {
+    // Jan 2026: still MST, UTC-7.
+    const at = wallClockToInstant('2026-01-11', 14 * 60 + 30, 'America/New_York');
+    expect(instantToWallClock(at, 'America/Edmonton').minuteOfDay).toBe(12 * 60 + 30);
+  });
+
+  it('agrees with both winter Edmonton offers', () => {
+    // CGT-1 and CGT-3 as offered to their Edmonton students, and as published.
+    const cgt1 = resolveSectionTime([
+      { ref: 'ny', local: 'Sun 14:30', timeZone: 'America/New_York' },
+      { ref: 'edm', local: 'Sun 13:30', timeZone: 'America/Edmonton' },
+    ], '2027-01-03');
+    expect(cgt1.ok && formatScheduleString(cgt1.weekday, cgt1.minuteOfDay)).toBe('Sun 14:30');
+    const cgt3 = resolveSectionTime([
+      { ref: 'ny', local: 'Wed 18:30', timeZone: 'America/New_York' },
+      { ref: 'edm', local: 'Wed 17:30', timeZone: 'America/Edmonton' },
+    ], '2027-01-03');
+    expect(cgt3.ok && formatScheduleString(cgt3.weekday, cgt3.minuteOfDay)).toBe('Wed 18:30');
   });
 });
 
@@ -366,11 +398,11 @@ describe('taking the majority, only when asked', () => {
     const result = resolveSectionTime([
       { ref: 'a', local: 'Sun 14:30', timeZone: 'America/New_York' },
       { ref: 'b', local: 'Sun 14:30', timeZone: 'America/New_York' },
-      { ref: 'edmonton', local: 'Sun 13:30', timeZone: 'America/Edmonton' },
+      { ref: 'odd', local: 'Sun 15:30', timeZone: 'America/New_York' },
     ], '2027-01-03');
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.majority).toMatchObject({ weekday: 0, minuteOfDay: 14 * 60 + 30, count: 2, dissenters: ['edmonton'] });
+    expect(result.majority).toMatchObject({ weekday: 0, minuteOfDay: 14 * 60 + 30, count: 2, dissenters: ['odd'] });
   });
 
   it('offers nothing on a tie', () => {

@@ -62,13 +62,22 @@ const WEEK_SECONDS = 7 * 24 * 60 * 60;
  * moved to UTC-7 on March 8, 2026 and stayed there, but the bundled tz data
  * (2025c on the server, 2026a locally) still sends America/Vancouver back to
  * UTC-8 every November. America/Phoenix is UTC-7 all year, so from that
- * date it shows exactly the clock Vancouver does. If Node's data catches up,
- * this stays correct, and can be deleted.
+ * date it shows exactly the clock Vancouver does.
+ *
+ * Alberta did the same at UTC-6 (Official Time Act, 2026): its last change
+ * was March 8, 2026, and it did not fall back on November 1. America/Regina
+ * is UTC-6 all year. Our Edmonton students' winter offers, an hour from what
+ * the old rules implied, were right all along.
+ *
+ * If Node's data catches up, this stays correct, and can be deleted.
  */
 const PERMANENT_ZONE_FROM: Record<string, { fromMs: number; zone: string }> = {
   // 2026-03-08 02:00 PST, the last change BC made.
   'America/Vancouver': { fromMs: Date.UTC(2026, 2, 8, 10), zone: 'America/Phoenix' },
   'Canada/Pacific': { fromMs: Date.UTC(2026, 2, 8, 10), zone: 'America/Phoenix' },
+  // 2026-03-08 02:00 MST, the last change Alberta made.
+  'America/Edmonton': { fromMs: Date.UTC(2026, 2, 8, 9), zone: 'America/Regina' },
+  'Canada/Mountain': { fromMs: Date.UTC(2026, 2, 8, 9), zone: 'America/Regina' },
 };
 
 /** The zone Intl should be asked about for `timeZone` at this instant. */

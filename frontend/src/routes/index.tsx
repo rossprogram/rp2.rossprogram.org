@@ -216,7 +216,11 @@ function Week() {
 			</>,
 		],
 		[
-			TERM.officeHoursMinutes ? `${TERM.officeHoursMinutes} min · office hours` : "Office hours",
+			!TERM.officeHoursMinutes
+				? "Office hours"
+				: Number.isInteger(TERM.officeHoursMinutes / 60)
+					? `${TERM.officeHoursMinutes / 60} hours · office hours`
+					: `${TERM.officeHoursMinutes} min · office hours`,
 			<>
 				<b>Office hours.</b> Come if you&rsquo;re stuck on the problem set, or
 				if you&rsquo;re ahead and want harder problems, or if you just want to

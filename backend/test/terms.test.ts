@@ -54,7 +54,7 @@ describe('copy helpers', () => {
 
   it("describes each term's weekly format", () => {
     expect(termFormatSentence('winter-2027')).toBe(
-      'Each week has one 2-hour problem session and one office hours session. Every other week there’s also a 30-minute group oral quiz (5 in total).',
+      'Each week has one 2-hour problem session and one 2-hour office hours session. Every other week there’s also a 30-minute group oral quiz (5 in total).',
     );
     expect(termFormatSentence('fall-2026')).toBe(
       'Each week has one 90-minute problem session and one 90-minute office hours session.',

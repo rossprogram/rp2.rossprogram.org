@@ -10,6 +10,7 @@ import {
   occurrencesFor,
   parseScheduleString,
   resolveSectionTime,
+  sectionOccurrences,
   wallClockToInstant,
   weekdayOf,
 } from '@rp2/shared';
@@ -358,4 +359,62 @@ describe('British Columbia on permanent UTC-7 (from March 8, 2026)', () => {
     );
     expect(withEdmonton.ok).toBe(false);
   });
+});
+
+describe('taking the majority, only when asked', () => {
+  it('offers the majority time and names who disagrees', () => {
+    const result = resolveSectionTime([
+      { ref: 'a', local: 'Sun 14:30', timeZone: 'America/New_York' },
+      { ref: 'b', local: 'Sun 14:30', timeZone: 'America/New_York' },
+      { ref: 'edmonton', local: 'Sun 13:30', timeZone: 'America/Edmonton' },
+    ], '2027-01-03');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.majority).toMatchObject({ weekday: 0, minuteOfDay: 14 * 60 + 30, count: 2, dissenters: ['edmonton'] });
+  });
+
+  it('offers nothing on a tie', () => {
+    const result = resolveSectionTime([
+      { ref: 'a', local: 'Sun 09:00', timeZone: 'America/New_York' },
+      { ref: 'b', local: 'Sun 10:00', timeZone: 'America/New_York' },
+    ], '2027-01-03');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.majority).toBeNull();
+  });
+});
+
+/*
+ * The Winter 2027 section schedule as published on Jan 1 2027: New York
+ * times, first and last dates. Office hours that would fall before a
+ * section's first problem session start a week later.
+ */
+describe('winter 2027 dates match the published schedule', () => {
+  const t = (h: number, m = 0) => h * 60 + m;
+  const published: [string, [number, number, string, string], [number, number, string, string]][] = [
+    ['CGT-1', [0, t(14, 30), '2027-01-03', '2027-03-07'], [6, t(17, 30), '2027-01-09', '2027-03-13']],
+    ['CGT-2', [3, t(8), '2027-01-06', '2027-03-10'], [1, t(8), '2027-01-11', '2027-03-08']],
+    ['CGT-3', [5, t(20), '2027-01-08', '2027-03-12'], [3, t(18, 30), '2027-01-13', '2027-03-10']],
+    ['CGT-4', [0, t(11), '2027-01-03', '2027-03-07'], [6, t(10), '2027-01-09', '2027-03-13']],
+    ['GGT-1', [6, t(19, 30), '2027-01-09', '2027-03-13'], [5, t(19, 30), '2027-01-15', '2027-03-12']],
+    ['GGT-2', [2, t(19), '2027-01-05', '2027-03-09'], [1, t(19, 30), '2027-01-11', '2027-03-08']],
+    ['QUADRATIC-1', [0, t(5, 30), '2027-01-03', '2027-03-07'], [6, t(5, 30), '2027-01-09', '2027-03-13']],
+    ['QUADRATIC-2', [0, t(10), '2027-01-03', '2027-03-07'], [6, t(10), '2027-01-09', '2027-03-13']],
+    ['TOPOLOGY-1', [0, t(12), '2027-01-03', '2027-03-07'], [6, t(13, 30), '2027-01-09', '2027-03-13']],
+    ['TOPOLOGY-2', [2, t(7), '2027-01-05', '2027-03-09'], [0, t(6), '2027-01-10', '2027-03-07']],
+    ['TOPOLOGY-3', [2, t(21), '2027-01-05', '2027-03-09'], [1, t(21, 30), '2027-01-11', '2027-03-08']],
+    ['TOPOLOGY-4', [6, t(20), '2027-01-09', '2027-03-13'], [5, t(19, 30), '2027-01-15', '2027-03-12']],
+  ];
+  for (const [label, ps, oh] of published) {
+    it(label, () => {
+      const d = sectionOccurrences(
+        { weekday: ps[0], minuteOfDay: ps[1] },
+        { weekday: oh[0], minuteOfDay: oh[1] },
+        { term: 'winter-2027' },
+      );
+      expect(d.problem_session).toHaveLength(10);
+      expect([d.problem_session[0]!.date, d.problem_session.at(-1)!.date]).toEqual([ps[2], ps[3]]);
+      expect([d.office_hours[0]!.date, d.office_hours.at(-1)!.date]).toEqual([oh[2], oh[3]]);
+    });
+  }
 });

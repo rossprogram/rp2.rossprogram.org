@@ -233,6 +233,13 @@ export type SectionTimeResult =
       reason: 'no_usable_rows' | 'disagreement';
       /** One line per student we could not reconcile, for a human to read. */
       detail: string[];
+      /**
+       * On disagreement, the time more than half the usable students imply,
+       * and the students who imply something else. Never used on its own:
+       * backfill-sections takes it only for sections a person names, after
+       * checking the time against the published schedule.
+       */
+      majority?: { weekday: number; minuteOfDay: number; count: number; dissenters: string[] } | null;
     };
 
 /**
@@ -251,6 +258,7 @@ export function resolveSectionTime(
 ): SectionTimeResult {
   const detail: string[] = [];
   const phases = new Map<number, number>(); // phase -> count
+  const refsByPhase = new Map<number, string[]>();
   let firstInstant: number | null = null;
 
   for (const s of students) {
@@ -273,6 +281,7 @@ export function resolveSectionTime(
     const instant = instantForLocalWeekday(referenceDate, parsed.weekday, parsed.minuteOfDay, timeZone);
     const phase = weekPhase(instant);
     phases.set(phase, (phases.get(phase) ?? 0) + 1);
+    refsByPhase.set(phase, [...(refsByPhase.get(phase) ?? []), s.ref]);
     if (firstInstant === null) firstInstant = instant;
   }
 
@@ -286,7 +295,19 @@ export function resolveSectionTime(
         `${count} student(s) imply ${formatScheduleString(asProgram.weekday, asProgram.minuteOfDay)} ${PROGRAM_TIMEZONE}`,
       );
     }
-    return { ok: false, reason: 'disagreement', detail };
+    const usable = [...phases.values()].reduce((a, b) => a + b, 0);
+    const [topPhase, topCount] = [...phases].sort((a, b) => b[1] - a[1])[0]!;
+    let majority: { weekday: number; minuteOfDay: number; count: number; dissenters: string[] } | null = null;
+    if (topCount * 2 > usable) {
+      const wall = instantToWallClock(epochSundayPlus(topPhase, referenceDate), PROGRAM_TIMEZONE);
+      majority = {
+        weekday: wall.weekday,
+        minuteOfDay: wall.minuteOfDay,
+        count: topCount,
+        dissenters: [...refsByPhase].filter(([p]) => p !== topPhase).flatMap(([, refs]) => refs),
+      };
+    }
+    return { ok: false, reason: 'disagreement', detail, majority };
   }
 
   const only = [...phases][0]!;
@@ -378,6 +399,27 @@ export function occurrencesFor(
     out.push({ date, startsAt: wallClockToInstant(date, minuteOfDay, PROGRAM_TIMEZONE) });
   }
   return out;
+}
+
+/**
+ * A section's dates for both kinds. Office hours begin once the section has
+ * had its first problem session: a Monday office hour for a Tuesday section
+ * starts in week two, not the day before class. This is how the Winter 2027
+ * schedule was published, and it held for every section of Fall 2026 too
+ * (all of which met on Sunday, first, so nothing was dropped).
+ */
+export function sectionOccurrences(
+  problem: { weekday: number; minuteOfDay: number } | null,
+  office: { weekday: number; minuteOfDay: number } | null,
+  opts: { term?: string } = {},
+): { problem_session: Occurrence[]; office_hours: Occurrence[] } {
+  const ps = problem ? occurrencesFor(problem.weekday, problem.minuteOfDay, opts) : [];
+  const first = ps[0]?.startsAt ?? null;
+  const oh = office ? occurrencesFor(office.weekday, office.minuteOfDay, opts) : [];
+  return {
+    problem_session: ps,
+    office_hours: first === null ? oh : oh.filter((o) => o.startsAt >= first),
+  };
 }
 
 /* ==================== normalising what people type ==================== */

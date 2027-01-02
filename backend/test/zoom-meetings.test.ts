@@ -203,7 +203,7 @@ describe('provisioning', () => {
       waitingRoom: true,
     });
     const oh = inputs.find((i) => String(i.topic).includes('Office hours'))!;
-    expect(oh).toMatchObject({ start: '2027-01-09T13:30:00', zoomWeekday: 7, durationMinutes: 90 });
+    expect(oh).toMatchObject({ start: '2027-01-09T13:30:00', zoomWeekday: 7, durationMinutes: 120 });
 
     // Every one of our sessions now knows its Zoom occurrence.
     const occ = db.select().from(schema.sessionOccurrence).where(eq(schema.sessionOccurrence.sectionId, s)).all();

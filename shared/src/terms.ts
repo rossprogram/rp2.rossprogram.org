@@ -79,8 +79,9 @@ export const TERMS: readonly Term[] = [
     // Originally Dec 14; reopened on Dec 24 and extended to Dec 27.
     applicationsClose: '2026-12-27',
     problemSessionMinutes: 120,
-    // The spec says "one office hours session" and gives no length.
-    officeHoursMinutes: null,
+    // The spec gave no length; the published section schedule (Jan 1 2027)
+    // has every office hour at two hours.
+    officeHoursMinutes: 120,
     oralQuiz: { minutes: 30, count: 5 },
     discordOpens: '2027-01-01', // Moved to Jan 2 and back to Jan 1 on Dec 31, once roles and channels were ready.
   },
@@ -189,9 +190,12 @@ export function termFormatSentence(key: string): string {
   const t = TERMS.find((x) => x.key === key) ?? TERMS[0]!;
   const hours = t.problemSessionMinutes / 60;
   const length = Number.isInteger(hours) ? `${hours}-hour` : `${t.problemSessionMinutes}-minute`;
-  const office = t.officeHoursMinutes
-    ? `one ${t.officeHoursMinutes}-minute office hours session`
-    : 'one office hours session';
+  const officeHours = t.officeHoursMinutes ? t.officeHoursMinutes / 60 : null;
+  const office = !t.officeHoursMinutes
+    ? 'one office hours session'
+    : Number.isInteger(officeHours)
+      ? `one ${officeHours}-hour office hours session`
+      : `one ${t.officeHoursMinutes}-minute office hours session`;
   const base = `Each week has one ${length} problem session and ${office}.`;
   return t.oralQuiz
     ? `${base} Every other week there’s also a ${t.oralQuiz.minutes}-minute group oral quiz (${t.oralQuiz.count} in total).`

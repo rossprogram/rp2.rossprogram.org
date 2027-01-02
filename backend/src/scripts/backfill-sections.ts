@@ -14,9 +14,21 @@
  *
  * Dry run by default.
  *
+ * Office hours start on or after the section's first problem session
+ * (sectionOccurrences). A date this no longer generates is deleted, unless a
+ * Zoom date, attendance, or a Join click is attached to it, in which case it
+ * is reported and left for a human.
+ *
+ * --take-majority=CGT-1,CGT-3 resolves a named section whose students
+ * disagree to the time more than half of them imply, and names the rest.
+ * Only for a section whose time has been checked against the published
+ * schedule: the dissenting students' offers are still wrong and still need
+ * correcting, since that is the time their family was told.
+ *
  * Usage:
  *   pnpm --filter @rp2/backend backfill-sections            # report only
  *   pnpm --filter @rp2/backend backfill-sections -- --apply
+ *   pnpm --filter @rp2/backend backfill-sections -- --take-majority=CGT-1 --apply
  */
 
 import { and, eq } from 'drizzle-orm';
@@ -26,7 +38,7 @@ import {
   SESSION_KINDS,
   TERM_KEY,
   formatScheduleString,
-  occurrencesFor,
+  sectionOccurrences,
   resolveSectionTime,
   type SessionKind,
   type StudentSchedule,
@@ -39,10 +51,11 @@ import {
   offer,
   section,
   sessionOccurrence,
+  zoomJoinClick,
 } from '../db/schema.js';
 
 function usage(): never {
-  console.error('usage: backfill-sections [--apply]');
+  console.error('usage: backfill-sections [--apply] [--take-majority=LABEL,...]');
   process.exit(2);
 }
 
@@ -100,7 +113,14 @@ function sectionNumberOf(label: string): number | null {
 function main(): void {
   const args = process.argv.slice(2);
   const apply = args.includes('--apply');
-  if (args.some((a) => a.startsWith('-') && a !== '--apply')) usage();
+  const majorityArg = args.find((a) => a.startsWith('--take-majority='));
+  const takeMajority = new Set(
+    (majorityArg?.slice('--take-majority='.length) ?? '')
+      .split(',')
+      .map((x) => x.trim().toUpperCase())
+      .filter(Boolean),
+  );
+  if (args.some((a) => a.startsWith('-') && a !== '--apply' && !a.startsWith('--take-majority='))) usage();
 
   const rows = loadRows();
   if (rows.length === 0) {
@@ -145,6 +165,15 @@ function main(): void {
       }));
 
       const result = resolveSectionTime(schedules);
+      if (!result.ok && result.majority && takeMajority.has(label)) {
+        const m = result.majority;
+        resolved[kind] = { weekday: m.weekday, minuteOfDay: m.minuteOfDay };
+        console.log(
+          `      ${kind}: ${formatScheduleString(m.weekday, m.minuteOfDay)} ${PROGRAM_TIMEZONE}  (${m.count}/${members.length}, majority taken by request)`,
+        );
+        for (const ref of m.dissenters) console.log(`        ! offer for ${ref} shows a different time: correct it`);
+        continue;
+      }
       if (!result.ok) {
         problems += 1;
         console.log(`      ${kind}: UNRESOLVED (${result.reason})`);
@@ -166,16 +195,53 @@ function main(): void {
 
     // Occurrence counts, which are the thing worth eyeballing: the program
     // promised ten of each.
+    const dates = sectionOccurrences(
+      resolved.problem_session ?? null,
+      resolved.office_hours ?? null,
+    );
     for (const kind of SESSION_KINDS) {
-      const r = resolved[kind];
-      if (!r) continue;
-      const occ = occurrencesFor(r.weekday, r.minuteOfDay);
+      if (!resolved[kind]) continue;
+      const occ = dates[kind];
       occurrenceTotal += occ.length;
-      if (occ.length !== 10) {
+      console.log(`      ${kind}: ${occ.length} dates, ${occ[0]?.date} to ${occ[occ.length - 1]?.date}`);
+      // Ten problem sessions; office hours lose their first week when they
+      // fall before the first problem session.
+      const ok = kind === 'problem_session' ? occ.length === 10 : occ.length === 9 || occ.length === 10;
+      if (!ok) {
         problems += 1;
-        console.log(`      ${kind}: ${occ.length} occurrences — expected 10`);
+        console.log(`      ${kind}: ${occ.length} occurrences — expected ${kind === 'problem_session' ? '10' : '9 or 10'}`);
       }
     }
+
+    // Dates a previous run wrote that this one no longer generates.
+    const existingSection = db
+      .select()
+      .from(section)
+      .where(and(eq(section.label, label), eq(section.term, TERM_KEY)))
+      .get();
+    const stale = existingSection
+      ? db
+          .select()
+          .from(sessionOccurrence)
+          .where(eq(sessionOccurrence.sectionId, existingSection.id))
+          .all()
+          .filter((o) => {
+            const kind = o.kind as SessionKind;
+            return resolved[kind] && !dates[kind].some((d) => d.date === o.date);
+          })
+      : [];
+    const removable = stale.filter((o) => {
+      const attached =
+        o.zoomOccurrenceId !== null ||
+        o.attendancePulledAt !== null ||
+        db.select().from(zoomJoinClick).where(eq(zoomJoinClick.occurrenceId, o.id)).get() !== undefined;
+      if (attached) {
+        problems += 1;
+        console.log(`      ! ${o.kind} ${o.date} is no longer scheduled but has Zoom data attached: left in place`);
+      }
+      return !attached;
+    });
+    for (const o of removable) console.log(`      remove ${o.kind} ${o.date} (no longer scheduled)`);
 
     if (!apply) continue;
 
@@ -207,10 +273,11 @@ function main(): void {
         tx.insert(section).values({ id: sectionId, ...values, createdAt: stamp }).run();
       }
 
+      for (const o of removable) tx.delete(sessionOccurrence).where(eq(sessionOccurrence.id, o.id)).run();
+
       for (const kind of SESSION_KINDS) {
-        const r = resolved[kind];
-        if (!r) continue;
-        for (const o of occurrencesFor(r.weekday, r.minuteOfDay)) {
+        if (!resolved[kind]) continue;
+        for (const o of dates[kind]) {
           tx.insert(sessionOccurrence)
             .values({
               id: nanoid(),
